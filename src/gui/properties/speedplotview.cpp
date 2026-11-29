@@ -49,62 +49,61 @@
 
 namespace
 {
-    // table of supposed nice steps for grid marks to get nice looking quarters of scale
-    const qreal roundingTable[] = {1.2, 1.6, 2, 2.4, 2.8, 3.2, 4, 6, 8};
-
-    struct SplitValue
+    // Nice Y ticks from the 1 / 2 / 2.5 / 5 x 10^n sequence, chosen in
+    // the display unit so the labels are round numbers in that unit.
+    struct YScale
     {
-        qreal arg = 0;
-        Utils::Misc::SizeUnit unit {};
-        qlonglong sizeInBytes() const
-        {
-            return Utils::Misc::sizeInBytes(arg, unit);
-        }
+        qreal step = 1;  // value per interval, in unit
+        qreal max = 4;   // four intervals
+        Utils::Misc::SizeUnit unit = Utils::Misc::SizeUnit::Byte;
     };
 
-    SplitValue getRoundedYScale(qreal value)
+    YScale niceYScale(qreal value)
     {
         using Utils::Misc::SizeUnit;
-
-        if (value == 0.0) return {0, SizeUnit::Byte};
-        if (value <= 12.0) return {12, SizeUnit::Byte};
-
-        SizeUnit calculatedUnit = SizeUnit::Byte;
-        while (value > 1024)
+        value = std::max<qreal>(value, 1.0);
+        SizeUnit unit = SizeUnit::Byte;
+        qreal divisor = 1;
+        if ((value >= 2048) && (value < 2048.0 * 1024))
         {
-            value /= 1024;
-            calculatedUnit = static_cast<SizeUnit>(static_cast<int>(calculatedUnit) + 1);
+            unit = SizeUnit::KibiByte;
+            divisor = 1024;
+        }
+        else if ((value >= 2048.0 * 1024) && (value < 2048.0 * 1024 * 1024))
+        {
+            unit = SizeUnit::MebiByte;
+            divisor = 1024.0 * 1024.0;
+        }
+        else if (value >= 2048.0 * 1024 * 1024)
+        {
+            unit = SizeUnit::GibiByte;
+            divisor = 1024.0 * 1024.0 * 1024.0;
         }
 
-        if (value > 100)
+        const qreal wantedStep = value / divisor / 4.0;
+        const qreal magnitude = std::pow<qreal>(10.0, std::floor(std::log10(wantedStep)));
+        static const qreal multipliers[] = {1.0, 2.0, 2.5, 5.0, 10.0};
+        qreal step = magnitude * 10.0;
+        for (const qreal multiplier : multipliers)
         {
-            const qreal roundedValue {std::ceil(value / 40) * 40};
-            return {roundedValue, calculatedUnit};
+            if ((multiplier * magnitude) >= wantedStep)
+            {
+                step = multiplier * magnitude;
+                break;
+            }
         }
-
-        if (value > 10)
-        {
-            const qreal roundedValue {std::ceil(value / 4) * 4};
-            return {roundedValue, calculatedUnit};
-        }
-
-        for (const auto &roundedValue : roundingTable)
-        {
-            if (value <= roundedValue)
-                return {roundedValue, calculatedUnit};
-        }
-        return {10.0, calculatedUnit};
+        return {step, step * 4.0, unit};
     }
 
-    QString formatLabel(const qreal argValue, const Utils::Misc::SizeUnit unit)
+    QString formatRate(const qreal value, const Utils::Misc::SizeUnit unit)
     {
-        // check is there need for digits after decimal separator
-        int precision = (argValue < 10) ? friendlyUnitPrecision(unit) : 0;
-        // "8 KiB/s" reads better than "8.0 KiB/s"
-        if (std::abs(argValue - std::round(argValue)) < 1e-6)
-            precision = 0;
-        return QLocale::system().toString(argValue, 'f', precision)
-               + QChar::Nbsp + unitString(unit, true);
+        if (value <= 0)
+            return u"0"_s;
+        const int precision = (value < 10) ? 1 : 0;
+        QString text = QLocale::system().toString(value, 'f', precision);
+        if (text.endsWith(u".0"))
+            text.chop(2);
+        return text + QChar::Nbsp + unitString(unit, true);
     }
 }
 
@@ -280,7 +279,7 @@ void SpeedPlotView::setPeriod(const TimePeriod period)
     if (isVisible())
     {
         if (m_displayMax <= 0)
-            m_displayMax = static_cast<qreal>(maxYValue()) * 1.08;
+            m_displayMax = static_cast<qreal>(maxYValue()) * 1.15;
         if (!m_lerpTimer.isActive())
             m_lerpTimer.start();
     }
@@ -306,7 +305,16 @@ quint64 SpeedPlotView::maxYValue() const
         milliseconds duration {0};
         for (int i = static_cast<int>(queue.size()) - 1; i >= 0; --i)
         {
-            maxYValue = std::max(maxYValue, queue[i].data[id]);
+            // Use a short moving average so a single raw spike does not
+            // blow up the range for the smooth line we actually draw.
+            qreal sum = 0;
+            int count = 0;
+            for (int j = i; j >= std::max(0, i - 4); --j)
+            {
+                sum += static_cast<qreal>(queue[j].data[id]);
+                ++count;
+            }
+            maxYValue = std::max(maxYValue, static_cast<quint64>(std::max<qreal>(0, sum / count)));
             duration += queue[i].duration;
             if (duration >= m_currentMaxDuration)
                 break;
@@ -341,7 +349,7 @@ void SpeedPlotView::seedQAData() {}
 
 void SpeedPlotView::updateLerp()
 {
-    const qreal target = static_cast<qreal>(maxYValue()) * 1.08;
+    const qreal target = static_cast<qreal>(maxYValue()) * 1.15;
     if (m_displayMax < target)
         m_displayMax = target; // expand immediately to avoid clipping
     else
@@ -369,11 +377,13 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
         return;
 
     if (m_displayMax <= 0)
-        m_displayMax = static_cast<qreal>(maxYValue()) * 1.08;
-    const SplitValue niceScale = getRoundedYScale(static_cast<qreal>(m_displayMax));
-    const qreal yMax = std::max<qreal>(1.0, static_cast<qreal>(niceScale.sizeInBytes()));
+        m_displayMax = static_cast<qreal>(maxYValue()) * 1.15;
+    const YScale scale = niceYScale(m_displayMax);
+    const qreal yMax = std::max<qreal>(1.0,
+        static_cast<qreal>(Utils::Misc::sizeInBytes(scale.step, scale.unit)) * 4.0);
 
-    // Horizontal dashed grid lines (2 on, 4 off).
+    // Horizontal dashed grid lines (2 on, 4 off). Snap to half pixels so
+    // the 1px dashes stay crisp rather than blending into the card.
     QPen gridPen {lineColor};
     gridPen.setWidthF(1);
     gridPen.setStyle(Qt::CustomDashLine);
@@ -381,7 +391,7 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
     painter.setPen(gridPen);
     for (int i = 0; i <= 4; ++i)
     {
-        const qreal y = plot.top() + (i * plot.height() / 4.0);
+        const qreal y = std::round(plot.top() + (i * plot.height() / 4.0)) + 0.5;
         painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
     }
 
@@ -393,8 +403,8 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
     painter.setPen(text3);
     for (int i = 0; i <= 4; ++i)
     {
-        const QString label = formatLabel(niceScale.arg * (4 - i) / 4.0, niceScale.unit);
-        const qreal y = plot.top() + (i * plot.height() / 4.0);
+        const QString label = formatRate(scale.step * (4 - i), scale.unit);
+        const qreal y = std::round(plot.top() + (i * plot.height() / 4.0)) + 0.5;
         painter.drawText(QRectF(plot.right() + 6, y - 8, 60, 16), Qt::AlignLeft | Qt::AlignVCenter, label);
     }
 
@@ -420,7 +430,7 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
     const milliseconds lastDuration {queue.empty() ? 0ms : queue.back().duration};
     const qreal xTickSize = static_cast<qreal>(plot.width()) / std::max<qreal>(1.0, (m_currentMaxDuration - lastDuration).count());
 
-    // Build chronologically ordered points for each visible series.
+    // Build chronologically ordered raw points for each visible series.
     struct Series
     {
         GraphID id;
@@ -431,6 +441,7 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
         QPainterPath fill;
     };
     QList<Series> seriesList;
+    const qreal bucketWidth = 5.0;  // about one plotted point per 5 px
     for (const int id : {static_cast<int>(DOWN), static_cast<int>(UP), static_cast<int>(PAYLOAD_DOWN),
              static_cast<int>(PAYLOAD_UP), static_cast<int>(OVERHEAD_DOWN), static_cast<int>(OVERHEAD_UP),
              static_cast<int>(DHT_DOWN), static_cast<int>(DHT_UP), static_cast<int>(TRACKER_DOWN), static_cast<int>(TRACKER_UP)})
@@ -438,30 +449,85 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
         const GraphID graphId = static_cast<GraphID>(id);
         if (!m_properties[graphId].enable)
             continue;
-        Series series;
-        series.id = graphId;
+
+        QVector<QPointF> rawPoints;
+        QVector<milliseconds> rawDurations;
+        QVector<int> rawIndexes;
         milliseconds duration {0};
         for (int i = static_cast<int>(queue.size()) - 1; i >= 0; --i)
         {
             const qreal x = plot.right() - (duration.count() * xTickSize);
             const qreal y = plot.bottom() - std::min<qreal>(1.0, static_cast<qreal>(queue[i].data[id]) / yMax) * plot.height();
-            series.points.prepend(QPointF(x, y));
-            series.durations.prepend(duration);
-            series.sourceIndexes.prepend(i);
+            rawPoints.prepend(QPointF(x, y));
+            rawDurations.prepend(duration);
+            rawIndexes.prepend(i);
             duration += queue[i].duration;
             if (duration >= m_currentMaxDuration)
                 break;
         }
+        if (rawPoints.size() < 2)
+            continue;
+
+        Series series;
+        series.id = graphId;
+
+        // Bucket by pixel column: average all samples that land in the
+        // same 5px slot. This removes the per-second spikes before any
+        // spline is built.
+        struct Bucket
+        {
+            qreal x = 0;
+            qreal y = 0;
+            qint64 duration = 0;
+            int count = 0;
+            int index = 0;
+        };
+        QMap<int, Bucket> buckets;
+        for (int i = 0; i < rawPoints.size(); ++i)
+        {
+            const int key = static_cast<int>(std::floor((rawPoints.at(i).x() - plot.left()) / bucketWidth));
+            Bucket &bucket = buckets[key];
+            bucket.x += rawPoints.at(i).x();
+            bucket.y += rawPoints.at(i).y();
+            bucket.duration += rawDurations.at(i).count();
+            ++bucket.count;
+            bucket.index = rawIndexes.at(i);
+        }
+        for (auto it = buckets.constBegin(); it != buckets.constEnd(); ++it)
+        {
+            const Bucket &bucket = it.value();
+            series.points.append(QPointF(bucket.x / bucket.count, bucket.y / bucket.count));
+            series.durations.append(milliseconds(static_cast<int64_t>(bucket.duration / bucket.count)));
+            series.sourceIndexes.append(bucket.index);
+        }
         if (series.points.size() < 2)
             continue;
 
-        // Catmull-Rom spline converted to cubic Beziers. Clamp the control
-        // points into the plot so spikes cannot dip below zero or overshoot
-        // into the Y labels.
-        const auto clampToPlot = [&plot](QPointF p)
+        // Light 5-bucket moving average for a flowing line.
+        const int halfWindow = 2;
+        for (int i = 0; i < series.points.size(); ++i)
         {
+            qreal sum = 0;
+            int count = 0;
+            for (int j = qMax(0, i - halfWindow); j <= qMin(series.points.size() - 1, i + halfWindow); ++j)
+            {
+                sum += series.points.at(j).y();
+                ++count;
+            }
+            QPointF point = series.points.at(i);
+            point.setY(qBound(plot.top(), sum / count, plot.bottom()));
+            series.points[i] = point;
+        }
+
+        // Catmull-Rom spline converted to cubic Beziers. Control points
+        // stay between the two neighbouring samples on Y, so the curve
+        // cannot dip below zero or overshoot past them.
+        const auto clampControl = [&plot](const QPointF &p1, const QPointF &p2, QPointF p)
+        {
+            const qreal lo = qMin(p1.y(), p2.y());
+            const qreal hi = qMax(p1.y(), p2.y());
             p.setX(qBound(plot.left(), p.x(), plot.right()));
-            p.setY(qBound(plot.top(), p.y(), plot.bottom()));
+            p.setY(qBound(lo, p.y(), hi));
             return p;
         };
         series.path.moveTo(series.points.first());
@@ -471,8 +537,8 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
             const QPointF &p1 = series.points.at(i);
             const QPointF &p2 = series.points.at(i + 1);
             const QPointF &p3 = series.points.at(std::min(static_cast<int>(series.points.size()) - 1, i + 2));
-            const QPointF c1 = clampToPlot(p1 + (p2 - p0) / 6.0);
-            const QPointF c2 = clampToPlot(p2 - (p3 - p1) / 6.0);
+            const QPointF c1 = clampControl(p1, p2, p1 + (p2 - p0) / 6.0);
+            const QPointF c2 = clampControl(p1, p2, p2 - (p3 - p1) / 6.0);
             series.path.cubicTo(c1, c2, p2);
         }
         // Close the fill straight down from the last point, along the
@@ -656,7 +722,7 @@ void SpeedPlotView::showEvent(QShowEvent *event)
     }
 #endif
     if (m_displayMax <= 0)
-        m_displayMax = static_cast<qreal>(maxYValue()) * 1.08;
+        m_displayMax = static_cast<qreal>(maxYValue()) * 1.15;
     viewport()->update();
 }
 
