@@ -79,6 +79,7 @@
 #include "base/utils/string.h"
 #include "filterpatternformatmenu.h"
 #include "lineedit.h"
+#include "torrentcontentitemdelegate.h"
 #include "torrentericons.h"
 #include "torrentsharelimitswidget.h"
 #include "torrenttagsdialog.h"
@@ -388,8 +389,10 @@ AddNewTorrentDialog::AddNewTorrentDialog(const BitTorrent::TorrentDescriptor &to
     treeHeader->setSectionResizeMode(TorrentContentWidget::Name, QHeaderView::Stretch);
     treeHeader->setSectionResizeMode(TorrentContentWidget::Size, QHeaderView::Fixed);
     treeHeader->setSectionResizeMode(TorrentContentWidget::Priority, QHeaderView::Fixed);
-    treeHeader->resizeSection(TorrentContentWidget::Size, 96);
-    treeHeader->resizeSection(TorrentContentWidget::Priority, 105);
+    treeHeader->resizeSection(TorrentContentWidget::Size,
+        TorrentContentItemDelegate::sizeColumnWidth(m_ui->contentTreeView->font()));
+    treeHeader->resizeSection(TorrentContentWidget::Priority,
+        TorrentContentItemDelegate::priorityColumnWidth(m_ui->contentTreeView->font()));
     m_ui->contentTreeView->setColumnsVisibilityMode(TorrentContentWidget::ColumnsVisibilityMode::Locked);
     connect(m_ui->contentTreeView, &TorrentContentWidget::stateChanged, this, [this] { updateContentFooter(); });
     m_ui->contentTreeView->setDoubleClickAction(TorrentContentWidget::DoubleClickAction::Rename);

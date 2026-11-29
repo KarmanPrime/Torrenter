@@ -36,9 +36,14 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPen>
+#include <QPolygonF>
 #include <QProgressBar>
 #include <QSize>
+#include <QTransform>
 #include <QTreeView>
+
+#include <cmath>
 
 #include "base/bittorrent/downloadpriority.h"
 #include "base/bittorrent/torrent.h"
@@ -64,11 +69,100 @@ namespace
 
         return {x, option.rect.top() + (option.rect.height() - 16) / 2, 16, 16};
     }
+
+    // Keep the 16px logical box aligned to whole device pixels at fractional
+    // DPI scales, so the border never lands on a half pixel.
+    QRectF snappedIndicatorRect(const QPainter *painter, const QRect &logical)
+    {
+        const QTransform device = painter->deviceTransform();
+        QRectF aligned = device.mapRect(QRectF(logical));
+        aligned = QRectF(std::round(aligned.left()), std::round(aligned.top()),
+            std::round(aligned.width()), std::round(aligned.height()));
+        return device.inverted().mapRect(aligned);
+    }
+
+    // One indicator for every row: 16x16, radius 4, 1.5px border, and a
+    // stroked check/dash drawn at the same geometry as the themed QCheckBox.
+    void drawIndicator(QPainter *painter, const QRect &logicalRect, int checkState,
+        const bool hovered, const bool enabled, const ThemeTokens::Mode mode)
+    {
+        if (logicalRect.isEmpty())
+            return;
+
+        const QRectF r = snappedIndicatorRect(painter, logicalRect);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        if (!enabled)
+            painter->setOpacity(painter->opacity() * 0.5);
+
+        const auto token = [mode](const ThemeTokens::Token t) { return ThemeTokens::color(t, mode); };
+        const bool checked = (checkState == Qt::Checked);
+        const bool partial = (checkState == Qt::PartiallyChecked);
+        const bool filled = (checked || partial);
+        const QColor accent = hovered ? token(ThemeTokens::Token::AccentHover)
+                                      : token(ThemeTokens::Token::Accent);
+
+        QPainterPath shape;
+        shape.addRoundedRect(r, 4, 4);
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(filled ? accent : QColor {Qt::transparent});
+        painter->drawPath(shape);
+
+        // Stroke the border just inside the box: a 1.5px pen on a half-pixel
+        // inset keeps both edges aligned to device pixels.
+        QPainterPath edge;
+        edge.addRoundedRect(r.adjusted(0.75, 0.75, -0.75, -0.75), 3.25, 3.25);
+        painter->setPen(QPen(hovered && !filled ? accent : token(ThemeTokens::Token::LineStrong), 1.5));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawPath(edge);
+
+        if (filled)
+        {
+            painter->setPen(QPen(token(ThemeTokens::Token::OnAccent), 2.0,
+                Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            const QPointF c = r.center();
+            const qreal scale = r.width() / 24.0;
+            if (checked)
+            {
+                painter->drawPolyline(QPolygonF {
+                    QPointF(c.x() + 8 * scale, c.y() - 6 * scale),
+                    QPointF(c.x() - 3 * scale, c.y() + 5 * scale),
+                    QPointF(c.x() - 8 * scale, c.y())});
+            }
+            else
+            {
+                painter->drawLine(QPointF(c.x() - 7 * scale, c.y()),
+                    QPointF(c.x() + 7 * scale, c.y()));
+            }
+        }
+        painter->restore();
+    }
 }
 
 TorrentContentItemDelegate::TorrentContentItemDelegate(QWidget *parent)
     : QStyledItemDelegate(parent)
 {
+}
+
+int TorrentContentItemDelegate::sizeColumnWidth(const QFont &font)
+{
+    // Widest realistic value, plus 12px padding on each side so the
+    // right-aligned numbers stay clear of the Priority column.
+    return QFontMetrics {font}.horizontalAdvance(u"1,023.9 MiB"_s) + 24;
+}
+
+int TorrentContentItemDelegate::priorityColumnWidth(const QFont &font)
+{
+    // Measure the actual editor (frame + arrow included) and reserve 8px on
+    // each side; the cell then always contains its combo box.
+    QComboBox editor;
+    editor.setFont(font);
+    editor.addItem(tr("Do not download", "Do not download (priority)"));
+    editor.addItem(tr("Normal", "Normal (priority)"));
+    editor.addItem(tr("High", "High (priority)"));
+    editor.addItem(tr("Maximum", "Maximum (priority)"));
+    editor.addItem(tr("Mixed", "Mixed (priorities)"));
+    return editor.sizeHint().width() + 16;
 }
 
 void TorrentContentItemDelegate::setEditorData(QWidget *editor, const QModelIndex &index) const
@@ -104,6 +198,11 @@ QWidget *TorrentContentItemDelegate::createEditor(QWidget *parent, const QStyleO
     auto *editor = new QComboBox(parent);
     editor->setAutoFillBackground(true);
     editor->setFocusPolicy(Qt::StrongFocus);
+    editor->setMinimumWidth(0);  // never force the cell wider than its column
+    editor->setMinimumHeight(0);
+    editor->setProperty("priorityCell", true);
+    editor->style()->unpolish(editor);
+    editor->style()->polish(editor);
     editor->addItem(tr("Do not download", "Do not download (priority)"));
     editor->addItem(tr("Normal", "Normal (priority)"));
     editor->addItem(tr("High", "High (priority)"));
@@ -165,7 +264,13 @@ void TorrentContentItemDelegate::setModelData(QWidget *editor, QAbstractItemMode
 
 void TorrentContentItemDelegate::updateEditorGeometry(QWidget *editor, const QStyleOptionViewItem &option, const QModelIndex &) const
 {
-    editor->setGeometry(option.rect);
+    // 8px cell padding on each side, and a slightly shorter, vertically
+    // centred editor so it never touches the neighbouring rows.
+    const int h = qMin(26, option.rect.height() - 8);
+    QRect geometry = option.rect.adjusted(8, (option.rect.height() - h) / 2, -8, 0);
+    geometry.setHeight(h);
+    editor->setFixedHeight(h);
+    editor->setGeometry(geometry);
 }
 
 bool TorrentContentItemDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
@@ -228,26 +333,13 @@ void TorrentContentItemDelegate::paint(QPainter *painter, const QStyleOptionView
                 x += 18;
             }
 
-            // 16 px tri-state checkbox (the one green themed indicator).
+            // One identical, pixel-snapped indicator for every row state.
             const int checkState = index.data(Qt::CheckStateRole).toInt();
             const QRect checkRect = nameCheckboxRect(option, index);
             x = checkRect.left();
-            QPainterPath box;
-            box.addRoundedRect(checkRect, 4, 4);
-            painter->setPen(QPen(color(ThemeTokens::Token::LineStrong), 1));
-            painter->setBrush((checkState == Qt::Checked) ? color(ThemeTokens::Token::Accent)
-                : ((checkState == Qt::PartiallyChecked) ? color(ThemeTokens::Token::Pressed) : Qt::transparent));
-            painter->drawPath(box);
-            if (checkState == Qt::Checked)
-            {
-                const QIcon tick = TorrenterIcons::icon(u"check"_s, ThemeTokens::Token::OnAccent, mode);
-                tick.paint(painter, checkRect.adjusted(2, 2, -2, -2));
-            }
-            else if (checkState == Qt::PartiallyChecked)
-            {
-                const QIcon dash = TorrenterIcons::icon(u"minus"_s, ThemeTokens::Token::Text2, mode);
-                dash.paint(painter, checkRect.adjusted(2, 2, -2, -2));
-            }
+            drawIndicator(painter, checkRect, checkState,
+                (option.state & QStyle::State_MouseOver),
+                (option.state & QStyle::State_Enabled), mode);
             x += 22;  // 16 px checkbox + 6 px gap
 
             // 16 px file/folder icon, then a 6 px gap before the name.
@@ -309,8 +401,8 @@ void TorrentContentItemDelegate::paint(QPainter *painter, const QStyleOptionView
             default:
                 text = tr("Normal"); token = ThemeTokens::Token::Text2; break;
             }
-            const QRect pill {option.rect.left() + 6, option.rect.top() + (option.rect.height() - 24) / 2
-                , option.rect.width() - 18, 24};
+            const QRect pill {option.rect.left() + 8, option.rect.top() + (option.rect.height() - 24) / 2
+                , option.rect.width() - 16, 24};
             const QColor ink = color(token);
             QPainterPath shape;
             shape.addRoundedRect(pill, 6, 6);

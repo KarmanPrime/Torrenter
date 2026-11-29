@@ -55,9 +55,14 @@ QComboBox QAbstractItemView { background: ${overlay}; border: 1px solid ${line};
 
 /* Check / radio (toggle switch is a custom widget: ToggleSwitch) */
 QCheckBox, QRadioButton { spacing: 8px; color: ${text1}; }
-QCheckBox::indicator { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid ${lineStrong}; background: transparent; }
+QCheckBox::indicator { width: 12px; height: 12px; border-radius: 4px; border: 1.5px solid ${lineStrong}; background: transparent; }
+QCheckBox::indicator:hover { border-color: ${accentHover}; }
 QCheckBox::indicator:checked { background: ${accent}; border-color: ${accent}; image: url(:/icons/check-on-accent.svg); }
+QCheckBox::indicator:checked:hover { background: ${accentHover}; border-color: ${accentHover}; }
 QCheckBox::indicator:indeterminate { background: ${accent}; border-color: ${accent}; image: url(:/icons/minus-on-accent.svg); }
+QCheckBox::indicator:indeterminate:hover { background: ${accentHover}; border-color: ${accentHover}; }
+QCheckBox:disabled::indicator { border-color: ${text4}; }
+QCheckBox:disabled { color: ${text4}; }
 QRadioButton::indicator { width: 16px; height: 16px; border-radius: 8px; border: 1.5px solid ${lineStrong}; }
 QRadioButton::indicator:checked { border: 5px solid ${accent}; background: ${onAccent}; }
 
@@ -143,6 +148,8 @@ QDialog QTextEdit, QDialog QPlainTextEdit, QDialog FsPathEdit {
   border-radius: 8px; padding: 0 10px; min-height: 32px; selection-background-color: ${selectedStrong}; }
 QDialog QLineEdit:hover, QDialog QComboBox:hover, QDialog QSpinBox:hover,
 QDialog QDoubleSpinBox:hover { border-color: ${lineStrong}; }
+/* In-cell priority editor: must fit inside one tree row, not the 32px field height. */
+QDialog QComboBox[priorityCell="true"] { min-height: 0; max-height: 26px; padding: 0 8px; border-radius: 6px; }
 QDialog QPushButton { min-height: 32px; border-radius: 8px; padding: 0 14px; color: ${text1};
   background: ${raised}; border: 1px solid ${line}; }
 QDialog QPushButton:default, QDialog QPushButton[variant="primary"] {

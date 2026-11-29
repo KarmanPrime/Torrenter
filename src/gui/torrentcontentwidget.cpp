@@ -109,7 +109,8 @@ TorrentContentWidget::TorrentContentWidget(QWidget *parent)
     const QList<int> fixedColumns {TorrentContentModelItem::COL_SIZE, TorrentContentModelItem::COL_PROGRESS,
         TorrentContentModelItem::COL_PRIO, TorrentContentModelItem::COL_REMAINING,
         TorrentContentModelItem::COL_AVAILABILITY};
-    const QList<int> fixedWidths {96, 180, 150, 96, 88};
+    const QList<int> fixedWidths {TorrentContentItemDelegate::sizeColumnWidth(font()), 180,
+        TorrentContentItemDelegate::priorityColumnWidth(font()), 96, 88};
     for (int i = 0; i < fixedColumns.size(); ++i)
     {
         header()->setSectionResizeMode(fixedColumns.at(i), QHeaderView::Fixed);

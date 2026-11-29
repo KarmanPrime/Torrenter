@@ -35,6 +35,7 @@
 
 class QAbstractItemModel;
 class QEvent;
+class QFont;
 class QModelIndex;
 class QStyleOptionViewItem;
 
@@ -45,6 +46,11 @@ class TorrentContentItemDelegate final : public QStyledItemDelegate
 
 public:
     explicit TorrentContentItemDelegate(QWidget *parent = nullptr);
+
+    // Column widths derived from the current font, so the header/values and
+    // the priority editor never spill into a neighbouring column at any DPI.
+    static int sizeColumnWidth(const QFont &font);
+    static int priorityColumnWidth(const QFont &font);
 
     void setEditorData(QWidget *editor, const QModelIndex &index) const override;
     QWidget *createEditor(QWidget *parent, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
