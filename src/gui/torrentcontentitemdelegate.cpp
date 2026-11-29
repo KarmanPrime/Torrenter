@@ -33,6 +33,7 @@
 #include <QFont>
 #include <QFontMetrics>
 #include <QModelIndex>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QProgressBar>
@@ -47,6 +48,23 @@
 #include "gui/torrentcontentmodelitem.h"
 
 using namespace Qt::Literals::StringLiterals;
+
+namespace
+{
+    // Geometry of the single themed checkbox painted in the Name column.
+    // Shared with editorEvent() so the clickable area is exactly the box that
+    // is drawn (the base delegate's native rect is at a different position).
+    QRect nameCheckboxRect(const QStyleOptionViewItem &option, const QModelIndex &index)
+    {
+        int x = option.rect.left() + 6;
+        for (QModelIndex ancestor = index.parent(); ancestor.isValid(); ancestor = ancestor.parent())
+            x += 20;
+        if (index.model()->hasChildren(index))
+            x += 18;  // expand arrow
+
+        return {x, option.rect.top() + (option.rect.height() - 16) / 2, 16, 16};
+    }
+}
 
 TorrentContentItemDelegate::TorrentContentItemDelegate(QWidget *parent)
     : QStyledItemDelegate(parent)
@@ -150,6 +168,28 @@ void TorrentContentItemDelegate::updateEditorGeometry(QWidget *editor, const QSt
     editor->setGeometry(option.rect);
 }
 
+bool TorrentContentItemDelegate::editorEvent(QEvent *event, QAbstractItemModel *model,
+    const QStyleOptionViewItem &option, const QModelIndex &index)
+{
+    if ((index.column() == TorrentContentModelItem::COL_NAME)
+        && ((event->type() == QEvent::MouseButtonPress) || (event->type() == QEvent::MouseButtonRelease)))
+    {
+        const auto *mouseEvent = static_cast<const QMouseEvent *>(event);
+        if ((mouseEvent->button() == Qt::LeftButton)
+            && nameCheckboxRect(option, index).contains(mouseEvent->pos()))
+        {
+            if (event->type() == QEvent::MouseButtonPress)
+            {
+                const auto state = static_cast<Qt::CheckState>(index.data(Qt::CheckStateRole).toInt());
+                model->setData(index, (state == Qt::Checked) ? Qt::Unchecked : Qt::Checked,
+                    Qt::CheckStateRole);
+            }
+            return true;
+        }
+    }
+    return QStyledItemDelegate::editorEvent(event, model, option, index);
+}
+
 void TorrentContentItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
     const auto mode = ThemeTokens::currentMode();
@@ -160,17 +200,23 @@ void TorrentContentItemDelegate::paint(QPainter *painter, const QStyleOptionView
     {
     case TorrentContentModelItem::COL_NAME:
         {
-            // Base row painting (selection/hover/rounded rect) without native
-            // branch, checkbox or text; we draw those ourselves below.
-            QStyleOptionViewItem base {option};
-            base.text.clear();
-            base.features &= ~(QStyleOptionViewItem::HasDecoration
-                | QStyleOptionViewItem::HasCheckIndicator | QStyleOptionViewItem::HasDisplay);
-            QStyledItemDelegate::paint(painter, base, index);
-
             const bool isFolder = index.model()->hasChildren(index);
             const bool expanded = (view != nullptr) && view->isExpanded(index);
-            int x = option.rect.left() + 6;
+            const QRect row = option.rect;
+
+            // Single paint path for this column. Never call
+            // QStyledItemDelegate::paint() here: it calls initStyleOption()
+            // which re-reads DisplayRole/DecorationRole/CheckStateRole from
+            // the model, so the base delegate would draw a second checkbox,
+            // a second icon and a second (offset) copy of the name on top of
+            // the custom ones. Paint the row background ourselves instead.
+            painter->save();
+            if (option.state & QStyle::State_Selected)
+                painter->fillRect(row, color(ThemeTokens::Token::SelectedStrong));
+            else if (option.state & QStyle::State_MouseOver)
+                painter->fillRect(row, color(ThemeTokens::Token::Hover));
+
+            int x = row.left() + 6;
             for (QModelIndex ancestor = index.parent(); ancestor.isValid(); ancestor = ancestor.parent())
                 x += 20;
 
@@ -178,13 +224,14 @@ void TorrentContentItemDelegate::paint(QPainter *painter, const QStyleOptionView
             {
                 const QIcon chevron = TorrenterIcons::icon(
                     expanded ? u"chevron-down"_s : u"chevron-right"_s, ThemeTokens::Token::Text3, mode);
-                chevron.paint(painter, QRect(x, option.rect.top() + 10, 14, 14));
+                chevron.paint(painter, QRect(x, row.top() + (row.height() - 14) / 2, 14, 14));
                 x += 18;
             }
 
-            // 16 px tri-state checkbox.
+            // 16 px tri-state checkbox (the one green themed indicator).
             const int checkState = index.data(Qt::CheckStateRole).toInt();
-            const QRect checkRect {x, option.rect.top() + 9, 16, 16};
+            const QRect checkRect = nameCheckboxRect(option, index);
+            x = checkRect.left();
             QPainterPath box;
             box.addRoundedRect(checkRect, 4, 4);
             painter->setPen(QPen(color(ThemeTokens::Token::LineStrong), 1));
@@ -201,20 +248,32 @@ void TorrentContentItemDelegate::paint(QPainter *painter, const QStyleOptionView
                 const QIcon dash = TorrenterIcons::icon(u"minus"_s, ThemeTokens::Token::Text2, mode);
                 dash.paint(painter, checkRect.adjusted(2, 2, -2, -2));
             }
-            x += 22;
+            x += 22;  // 16 px checkbox + 6 px gap
 
+            // 16 px file/folder icon, then a 6 px gap before the name.
             const QString iconId = isFolder ? (expanded ? u"folder-open"_s : u"folder"_s) : u"file"_s;
             TorrenterIcons::icon(iconId, ThemeTokens::Token::Text3, mode)
-                .paint(painter, QRect(x, option.rect.top() + 9, 16, 16));
-            x += 21;
+                .paint(painter, QRect(x, row.top() + (row.height() - 16) / 2, 16, 16));
+            x += 22;
 
             QFont font = option.font;
             font.setPixelSize(12);
             font.setWeight(isFolder ? QFont::Medium : QFont::Normal);
             painter->setFont(font);
-            painter->setPen(color(isFolder ? ThemeTokens::Token::Text1 : ThemeTokens::Token::Text2));
-            painter->drawText(QRect(x, option.rect.top(), option.rect.right() - x - 6, option.rect.height())
-                , Qt::AlignLeft | Qt::AlignVCenter, index.data().toString());
+            // Primary text colour on every row state: dimmed (Text2) was
+            // unreadable, and the selection/hover wash stays dark enough for
+            // Text1 to keep its contrast.
+            painter->setPen(color(ThemeTokens::Token::Text1));
+
+            const int textWidth = row.right() - x - 6;
+            if (textWidth > 0)
+            {
+                const QString elided = QFontMetrics(font).elidedText(
+                    index.data().toString(), Qt::ElideMiddle, textWidth);
+                painter->drawText(QRect(x, row.top(), textWidth, row.height())
+                    , Qt::AlignLeft | Qt::AlignVCenter, elided);
+            }
+            painter->restore();
         }
         break;
     case TorrentContentModelItem::COL_PROGRESS:
