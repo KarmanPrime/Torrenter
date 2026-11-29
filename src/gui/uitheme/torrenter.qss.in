@@ -178,21 +178,22 @@ QToolBar[compact="true"] QToolButton#torrenterCompactOverflow { margin-left: 12p
 /* Phase E: Speed tab readouts and period selector */
 SpeedWidget QWidget#speedReadout { background: transparent; }
 SpeedWidget QLabel#speedCaption { color: ${text3}; font-size: 12px; }
-SpeedWidget QLabel#speedValue { color: ${text1}; font-size: 22px; font-weight: 600; }
-SpeedWidget QLabel#speedUnit { color: ${text2}; font-size: 13px; font-weight: 500; }
+SpeedWidget QLabel#speedValue { color: ${text1}; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+SpeedWidget QLabel#speedUnit { color: ${text2}; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
 SpeedWidget QLabel#speedPeriodLabel { color: ${text2}; font-size: 12px; }
 SegmentedControl#speedPeriodSegments QPushButton#segment { min-width: 38px; padding: 0 8px; }
 QComboBox#graphsMenuButton { color: ${text2}; font-size: 12.5px; min-height: 28px; max-height: 28px;
   border: 1px solid ${line}; border-radius: 7px; background: ${raised}; padding: 0 10px; }
 QComboBox#graphsMenuButton:hover { color: ${text1}; background: ${hover}; border-color: ${lineStrong}; }
-SpeedPlotView { background: ${surface}; border: none; }
+SpeedPlotView, SpeedWidget SpeedPlotView, SpeedWidget SpeedPlotView QWidget {
+  background: transparent; border: none; }
 SpeedWidget QFrame#speedCard, SpeedWidget QFrame#statsCard {
   background: ${raised}; border: 1px solid ${line}; border-radius: 12px; }
 SpeedWidget QLabel#statsCardTitle { color: ${text1}; font-size: 13px; font-weight: 600; }
 SpeedWidget QLabel#statsCardIcon { color: ${text2}; font-size: 14px; }
-SpeedWidget QLabel#statLabel { color: ${text3}; font-size: 12px; }
-SpeedWidget QLabel#statsValue { color: ${text1}; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
-SpeedWidget QFrame#statsHairline { background: ${lineSubtle}; border: none; }
+SpeedWidget QLabel#statLabel { color: ${text3}; font-size: 13px; }
+SpeedWidget QLabel#statsValue { color: ${text1}; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+SpeedWidget QFrame#statsHairline { background: ${line}; border: none; }
 QToolTip { background: ${tooltipBg}; color: ${tooltipText}; border: 1px solid ${lineStrong}; border-radius: 7px; padding: 6px 9px; }
 
 /* Phase 2: segmented tabs */

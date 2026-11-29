@@ -32,6 +32,11 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QByteArray>
+#include <QCoreApplication>
+#include <QDataStream>
+#include <QDateTime>
+#include <QFrame>
 #include <QFontMetrics>
 #include <QApplication>
 #include <QLocale>
@@ -43,6 +48,7 @@
 
 #include "base/bittorrent/session.h"
 #include "base/global.h"
+#include "base/settingsstorage.h"
 #include "base/unicodestrings.h"
 #include "base/utils/misc.h"
 #include "gui/themetokens.h"
@@ -154,7 +160,8 @@ bool SpeedPlotView::Averager::push(const SampleData &sampleData)
 
     // now flush out averaged data
     Q_ASSERT(m_sink.size() < m_sink.capacity());
-    m_sink.push_back({elapsed, m_accumulator});
+    m_sink.push_back({elapsed, m_accumulator, m_gapPending});
+    m_gapPending = false;
 
     // reset
     m_accumulator = {};
@@ -166,8 +173,56 @@ bool SpeedPlotView::Averager::push(const SampleData &sampleData)
 void SpeedPlotView::Averager::seedForQA(const SampleData &sampleData, const int count)
 {
     for (int i = 0; i < count; ++i)
-        m_sink.push_back({m_resolution, sampleData});
+        m_sink.push_back({m_resolution, sampleData, false});
     m_currentDuration = m_resolution * count;
+    m_lastSampleTime.restart();
+}
+
+QByteArray SpeedPlotView::Averager::saveState() const
+{
+    QByteArray data;
+    QDataStream stream(&data, QIODevice::WriteOnly);
+    stream << static_cast<quint32>(m_sink.size());
+    for (const Sample &sample : m_sink)
+    {
+        stream << static_cast<qint64>(sample.duration.count());
+        for (int id = UP; id < NB_GRAPHS; ++id)
+            stream << sample.data[id];
+        stream << sample.gap;
+    }
+    return data;
+}
+
+void SpeedPlotView::Averager::restoreState(const QByteArray &data, const bool gap)
+{
+    m_sink.clear();
+    m_currentDuration = 0ms;
+
+    QDataStream stream(data);
+    quint32 size = 0;
+    stream >> size;
+    for (quint32 i = 0; (i < size) && !stream.atEnd(); ++i)
+    {
+        Sample sample {};
+        qint64 duration = 0;
+        stream >> duration;
+        sample.duration = milliseconds(duration);
+        for (int id = UP; id < NB_GRAPHS; ++id)
+            stream >> sample.data[id];
+        stream >> sample.gap;
+        if (sample.duration <= 0ms)
+            continue;
+        m_sink.push_back(sample);
+        m_currentDuration += sample.duration;
+    }
+
+    // Drop samples that fall outside this window.
+    while (!m_sink.empty() && ((m_currentDuration - m_sink.front().duration) >= m_maxDuration))
+    {
+        m_currentDuration -= m_sink.front().duration;
+        m_sink.pop_front();
+    }
+    m_gapPending = (gap && !m_sink.empty());
     m_lastSampleTime.restart();
 }
 
@@ -212,9 +267,19 @@ SpeedPlotView::SpeedPlotView(QWidget *parent)
     m_properties[TRACKER_DOWN] = GraphProperties(tr("Tracker Download"), makePen(error, Qt::DashLine));
 
     setMouseTracking(true);
+    setFrameShape(QFrame::NoFrame);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setBackgroundBrush(QBrush(Qt::transparent));
+    setAutoFillBackground(false);
+    viewport()->setAutoFillBackground(false);
+    viewport()->setAttribute(Qt::WA_NoSystemBackground, true);
+    setStyleSheet(u"QGraphicsView, QWidget { background: transparent; border: none; }"_s);
     setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
     m_lerpTimer.setInterval(16);
     connect(&m_lerpTimer, &QTimer::timeout, this, &SpeedPlotView::updateLerp);
+    connect(qApp, &QCoreApplication::aboutToQuit, this, &SpeedPlotView::saveHistory);
+    restoreHistory();
     seedQAData();
 }
 
@@ -347,6 +412,30 @@ void SpeedPlotView::seedQAData()
 void SpeedPlotView::seedQAData() {}
 #endif
 
+void SpeedPlotView::saveHistory()
+{
+    SettingsStorage *storage = SettingsStorage::instance();
+    storage->storeValue(u"SpeedPlot/LastSave"_s, QDateTime::currentMSecsSinceEpoch());
+    storage->storeValue(u"SpeedPlot/History5Min"_s, m_averager5Min.saveState());
+    storage->storeValue(u"SpeedPlot/History30Min"_s, m_averager30Min.saveState());
+    storage->storeValue(u"SpeedPlot/History6Hour"_s, m_averager6Hour.saveState());
+    storage->storeValue(u"SpeedPlot/History12Hour"_s, m_averager12Hour.saveState());
+    storage->storeValue(u"SpeedPlot/History24Hour"_s, m_averager24Hour.saveState());
+}
+
+void SpeedPlotView::restoreHistory()
+{
+    SettingsStorage *storage = SettingsStorage::instance();
+    const qint64 lastSave = storage->loadValue(u"SpeedPlot/LastSave"_s, QVariant {}).toLongLong();
+    const bool gap = (lastSave <= 0)
+        || ((QDateTime::currentMSecsSinceEpoch() - lastSave) > 60'000);
+    m_averager5Min.restoreState(storage->loadValue(u"SpeedPlot/History5Min"_s, QVariant {}).toByteArray(), gap);
+    m_averager30Min.restoreState(storage->loadValue(u"SpeedPlot/History30Min"_s, QVariant {}).toByteArray(), gap);
+    m_averager6Hour.restoreState(storage->loadValue(u"SpeedPlot/History6Hour"_s, QVariant {}).toByteArray(), gap);
+    m_averager12Hour.restoreState(storage->loadValue(u"SpeedPlot/History12Hour"_s, QVariant {}).toByteArray(), gap);
+    m_averager24Hour.restoreState(storage->loadValue(u"SpeedPlot/History24Hour"_s, QVariant {}).toByteArray(), gap);
+}
+
 void SpeedPlotView::updateLerp()
 {
     const qreal target = static_cast<qreal>(maxYValue()) * 1.15;
@@ -367,7 +456,7 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
     QPainter painter(viewport());
     painter.setRenderHint(QPainter::Antialiasing, true);
 
-    const QColor lineColor = ThemeTokens::color(ThemeTokens::Token::Line, ThemeTokens::currentMode());
+    const QColor lineColor = ThemeTokens::color(ThemeTokens::Token::LineStrong, ThemeTokens::currentMode());
     const QColor lineStrong = ThemeTokens::color(ThemeTokens::Token::LineStrong, ThemeTokens::currentMode());
     const QColor text3 = ThemeTokens::color(ThemeTokens::Token::Text3, ThemeTokens::currentMode());
 
@@ -437,6 +526,7 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
         QVector<QPointF> points;
         QVector<milliseconds> durations;
         QVector<int> sourceIndexes;
+        QVector<bool> gaps;
         QPainterPath path;
         QPainterPath fill;
     };
@@ -453,6 +543,7 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
         QVector<QPointF> rawPoints;
         QVector<milliseconds> rawDurations;
         QVector<int> rawIndexes;
+        QVector<bool> rawGaps;
         milliseconds duration {0};
         for (int i = static_cast<int>(queue.size()) - 1; i >= 0; --i)
         {
@@ -461,6 +552,7 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
             rawPoints.prepend(QPointF(x, y));
             rawDurations.prepend(duration);
             rawIndexes.prepend(i);
+            rawGaps.prepend(queue[i].gap);
             duration += queue[i].duration;
             if (duration >= m_currentMaxDuration)
                 break;
@@ -468,12 +560,37 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
         if (rawPoints.size() < 2)
             continue;
 
+        // Time-based smoothing: 2% of the selected period, minimum 3s.
+        // Unlike a fixed bucket count this adapts to the averager's
+        // resolution (1s at 5m, 144s at 24h).
+        const milliseconds smoothWindow = std::max<milliseconds>(std::chrono::duration_cast<milliseconds>(3s), m_currentMaxDuration / 50);
+        QVector<milliseconds> sampleDurations(rawPoints.size(), 1s);
+        for (int i = 0; i < (rawPoints.size() - 1); ++i)
+            sampleDurations[i] = rawDurations.at(i + 1) - rawDurations.at(i);
+        if (rawPoints.size() > 1)
+            sampleDurations.last() = sampleDurations.at(rawPoints.size() - 2);
+
+        QVector<qreal> smoothedY(rawPoints.size());
+        for (int i = 0; i < rawPoints.size(); ++i)
+        {
+            qreal sum = 0;
+            int count = 0;
+            milliseconds covered {0};
+            for (int j = i; j >= 0; --j)
+            {
+                sum += rawPoints.at(j).y();
+                ++count;
+                covered += sampleDurations.at(j);
+                if (covered >= smoothWindow)
+                    break;
+            }
+            smoothedY[i] = sum / count;
+        }
+
         Series series;
         series.id = graphId;
 
-        // Bucket by pixel column: average all samples that land in the
-        // same 5px slot. This removes the per-second spikes before any
-        // spline is built.
+        // Downsample to about one point per 5 px before the spline.
         struct Bucket
         {
             qreal x = 0;
@@ -481,6 +598,7 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
             qint64 duration = 0;
             int count = 0;
             int index = 0;
+            bool gap = false;
         };
         QMap<int, Bucket> buckets;
         for (int i = 0; i < rawPoints.size(); ++i)
@@ -488,10 +606,11 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
             const int key = static_cast<int>(std::floor((rawPoints.at(i).x() - plot.left()) / bucketWidth));
             Bucket &bucket = buckets[key];
             bucket.x += rawPoints.at(i).x();
-            bucket.y += rawPoints.at(i).y();
+            bucket.y += smoothedY.at(i);
             bucket.duration += rawDurations.at(i).count();
             ++bucket.count;
             bucket.index = rawIndexes.at(i);
+            bucket.gap = bucket.gap || rawGaps.at(i);
         }
         for (auto it = buckets.constBegin(); it != buckets.constEnd(); ++it)
         {
@@ -499,25 +618,10 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
             series.points.append(QPointF(bucket.x / bucket.count, bucket.y / bucket.count));
             series.durations.append(milliseconds(static_cast<int64_t>(bucket.duration / bucket.count)));
             series.sourceIndexes.append(bucket.index);
+            series.gaps.append(bucket.gap);
         }
         if (series.points.size() < 2)
             continue;
-
-        // Light 5-bucket moving average for a flowing line.
-        const int halfWindow = 2;
-        for (int i = 0; i < series.points.size(); ++i)
-        {
-            qreal sum = 0;
-            int count = 0;
-            for (int j = qMax(0, i - halfWindow); j <= qMin(series.points.size() - 1, i + halfWindow); ++j)
-            {
-                sum += series.points.at(j).y();
-                ++count;
-            }
-            QPointF point = series.points.at(i);
-            point.setY(qBound(plot.top(), sum / count, plot.bottom()));
-            series.points[i] = point;
-        }
 
         // Catmull-Rom spline converted to cubic Beziers. Control points
         // stay between the two neighbouring samples on Y, so the curve
@@ -530,23 +634,37 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
             p.setY(qBound(lo, p.y(), hi));
             return p;
         };
-        series.path.moveTo(series.points.first());
-        for (int i = 0; i < series.points.size() - 1; ++i)
+        bool started = false;
+        qreal subpathStartX = 0;
+        const auto closeSubpath = [&](const QPointF &last)
         {
-            const QPointF &p0 = series.points.at(std::max(0, i - 1));
+            series.fill.lineTo(last.x(), plot.bottom());
+            series.fill.lineTo(subpathStartX, plot.bottom());
+            series.fill.closeSubpath();
+        };
+        for (int i = 0; i < series.points.size(); ++i)
+        {
             const QPointF &p1 = series.points.at(i);
+            if (!started || series.gaps.at(i))
+            {
+                if (started)
+                    closeSubpath(series.points.at(i - 1));
+                series.path.moveTo(p1);
+                series.fill.moveTo(p1);
+                subpathStartX = p1.x();
+                started = true;
+                continue;
+            }
+            const QPointF &p0 = series.points.at(std::max(0, i - 1));
             const QPointF &p2 = series.points.at(i + 1);
             const QPointF &p3 = series.points.at(std::min(static_cast<int>(series.points.size()) - 1, i + 2));
             const QPointF c1 = clampControl(p1, p2, p1 + (p2 - p0) / 6.0);
             const QPointF c2 = clampControl(p1, p2, p2 - (p3 - p1) / 6.0);
             series.path.cubicTo(c1, c2, p2);
+            series.fill.cubicTo(c1, c2, p2);
         }
-        // Close the fill straight down from the last point, along the
-        // baseline, and back up at the first point. No diagonal wedge.
-        series.fill = series.path;
-        series.fill.lineTo(series.points.last().x(), plot.bottom());
-        series.fill.lineTo(series.points.first().x(), plot.bottom());
-        series.fill.closeSubpath();
+        if (started)
+            closeSubpath(series.points.last());
         seriesList.append(series);
     }
 
@@ -592,6 +710,7 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
 
     for (const Series &series : seriesList)
     {
+        painter.setBrush(Qt::NoBrush);
         painter.setPen(m_properties[series.id].pen);
         painter.drawPath(series.path);
         if (!series.points.isEmpty())

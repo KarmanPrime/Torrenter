@@ -37,6 +37,7 @@
 #endif
 
 #include <QElapsedTimer>
+#include <QByteArray>
 #include <QPointF>
 #include <QTimer>
 #include <QVector>
@@ -102,6 +103,7 @@ private:
     {
         milliseconds duration;
         SampleData data;
+        bool gap = false;  // first sample after a restart gap
     };
 
     using DataCircularBuffer = boost::circular_buffer<Sample>;
@@ -113,17 +115,20 @@ private:
 
         bool push(const SampleData &sampleData); // returns true if there is new data to display
         void seedForQA(const SampleData &sampleData, int count);
+        QByteArray saveState() const;
+        void restoreState(const QByteArray &state, bool gap);
 
         const DataCircularBuffer &data() const;
 
     private:
         const milliseconds m_resolution;
         const milliseconds m_maxDuration;
-        milliseconds m_currentDuration {0};
+        milliseconds m_currentDuration {0ms};
         int m_counter = 0;
         SampleData m_accumulator {};
         DataCircularBuffer m_sink {};
         QElapsedTimer m_lastSampleTime;
+        bool m_gapPending = false;
     };
 
     struct GraphProperties
@@ -140,6 +145,8 @@ private:
     const DataCircularBuffer &currentData() const;
     void updateLerp();
     void seedQAData();
+    void saveHistory();
+    void restoreHistory();
 
     Averager m_averager5Min {5min, 1s};
     Averager m_averager30Min {30min, 6s};

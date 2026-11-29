@@ -114,12 +114,23 @@ SpeedWidget::SpeedWidget(PropertiesWidget *parent)
         auto *valueRow = new QHBoxLayout();
         valueRow->setContentsMargins(0, 0, 0, 0);
         valueRow->setSpacing(4);
+        valueRow->setAlignment(Qt::AlignBottom);
         valueLabel = new QLabel(u"0"_s, readout);
         valueLabel->setObjectName(u"speedValue"_s);
+        QFont valueFont = valueLabel->font();
+        valueFont.setPixelSize(22);
+        valueFont.setWeight(QFont::DemiBold);
+        valueFont.setFeature(QFont::Tag("tnum"), 1);
+        valueLabel->setFont(valueFont);
         unitLabel = new QLabel(readout);
         unitLabel->setObjectName(u"speedUnit"_s);
-        valueRow->addWidget(valueLabel);
-        valueRow->addWidget(unitLabel);
+        QFont unitFont = unitLabel->font();
+        unitFont.setPixelSize(13);
+        unitFont.setWeight(QFont::Medium);
+        unitFont.setFeature(QFont::Tag("tnum"), 1);
+        unitLabel->setFont(unitFont);
+        valueRow->addWidget(valueLabel, 0, Qt::AlignBottom);
+        valueRow->addWidget(unitLabel, 0, Qt::AlignBottom);
         layout->addLayout(valueRow);
         return readout;
     };
@@ -208,9 +219,11 @@ SpeedWidget::SpeedWidget(PropertiesWidget *parent)
         card->setObjectName(u"statsCard"_s);
         card->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
         auto *v = new QVBoxLayout(card);
-        v->setContentsMargins(16, 12, 16, 12);
+        v->setContentsMargins(14, 14, 14, 14);
         v->setSpacing(0);
         auto *head = new QHBoxLayout();
+        head->setSpacing(8);
+        head->setAlignment(Qt::AlignVCenter);
         auto *icon = new QLabel(glyph, card);
         icon->setObjectName(u"statsCardIcon"_s);
         auto *name = new QLabel(title, card);
@@ -227,8 +240,10 @@ SpeedWidget::SpeedWidget(PropertiesWidget *parent)
             row->setSpacing(8);
             auto *label = new QLabel(rows.at(i).first, card);
             label->setObjectName(u"statLabel"_s);
+            label->setMinimumHeight(30);
             auto *value = new QLabel(u"—"_s, card);
             value->setObjectName(u"statsValue"_s);
+            value->setMinimumHeight(30);
             value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
             setTabular(value);
             m_statsValues.insert(rows.at(i).second, value);
@@ -319,9 +334,12 @@ void SpeedWidget::update()
     const auto setReadout = [](QLabel *valueLabel, QLabel *unitLabel, const qreal bytesPerSecond)
     {
         const QString formatted = Utils::Misc::friendlyUnit(static_cast<qint64>(bytesPerSecond), true);
+        // friendlyUnit() uses a non-breaking space before the unit.
         const int space = formatted.indexOf(u' ');
-        valueLabel->setText((space > 0) ? formatted.left(space) : formatted);
-        unitLabel->setText((space > 0) ? formatted.mid(space + 1) : QString {});
+        const int nbsp = formatted.indexOf(u'\u00A0');
+        const int separator = (nbsp > 0) ? nbsp : space;
+        valueLabel->setText((separator > 0) ? formatted.left(separator) : formatted);
+        unitLabel->setText((separator > 0) ? formatted.mid(separator + 1) : QString {});
     };
     setReadout(m_downloadValue, m_downloadUnit, m_downloadDisplay);
     setReadout(m_uploadValue, m_uploadUnit, m_uploadDisplay);
