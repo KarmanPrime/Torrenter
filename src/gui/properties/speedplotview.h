@@ -90,6 +90,7 @@ public:
     void setPeriod(TimePeriod period);
 
     void pushPoint(const SampleData &point);
+    quint64 newestValue(GraphID id) const;
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -116,7 +117,7 @@ private:
         bool push(const SampleData &sampleData); // returns true if there is new data to display
         void seedForQA(const SampleData &sampleData, int count);
         QByteArray saveState() const;
-        void restoreState(const QByteArray &state, bool gap);
+        bool restoreState(const QByteArray &state, bool gap);
 
         const DataCircularBuffer &data() const;
 

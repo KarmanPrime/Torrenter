@@ -94,6 +94,7 @@ SpeedWidget::SpeedWidget(PropertiesWidget *parent)
     {
         QWidget *readout = new QWidget(this);
         readout->setObjectName(u"speedReadout"_s);
+        readout->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
         auto *layout = new QVBoxLayout(readout);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(1);
@@ -113,7 +114,7 @@ SpeedWidget::SpeedWidget(PropertiesWidget *parent)
         layout->addLayout(row);
         auto *valueRow = new QHBoxLayout();
         valueRow->setContentsMargins(0, 0, 0, 0);
-        valueRow->setSpacing(4);
+        valueRow->setSpacing(3);
         valueRow->setAlignment(Qt::AlignBottom);
         valueLabel = new QLabel(u"0"_s, readout);
         valueLabel->setObjectName(u"speedValue"_s);
@@ -129,8 +130,11 @@ SpeedWidget::SpeedWidget(PropertiesWidget *parent)
         unitFont.setWeight(QFont::Medium);
         unitFont.setFeature(QFont::Tag("tnum"), 1);
         unitLabel->setFont(unitFont);
-        valueRow->addWidget(valueLabel, 0, Qt::AlignBottom);
-        valueRow->addWidget(unitLabel, 0, Qt::AlignBottom);
+        valueLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        unitLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+        valueRow->addWidget(valueLabel, 0, Qt::AlignBaseline);
+        valueRow->addWidget(unitLabel, 0, Qt::AlignBaseline);
+        valueRow->addStretch(1);
         layout->addLayout(valueRow);
         return readout;
     };
@@ -318,8 +322,11 @@ void SpeedWidget::update()
 
     m_plot->pushPoint(sampleData);
 
-    const qreal targetDown = static_cast<qreal>(sampleData[SpeedPlotView::DOWN]);
-    const qreal targetUp = static_cast<qreal>(sampleData[SpeedPlotView::UP]);
+    // Readouts must track the same averaged sample the plot draws. Lerping
+    // raw instantaneous rates held stale bursts after a zero window, so the
+    // number disagreed with the newest graph point by orders of magnitude.
+    const qreal targetDown = static_cast<qreal>(m_plot->newestValue(SpeedPlotView::DOWN));
+    const qreal targetUp = static_cast<qreal>(m_plot->newestValue(SpeedPlotView::UP));
     if (!m_lerpedOnce)
     {
         m_downloadDisplay = targetDown;
@@ -328,8 +335,8 @@ void SpeedWidget::update()
     }
     else
     {
-        m_downloadDisplay += (targetDown - m_downloadDisplay) * 0.08;
-        m_uploadDisplay += (targetUp - m_uploadDisplay) * 0.08;
+        m_downloadDisplay += (targetDown - m_downloadDisplay) * 0.25;
+        m_uploadDisplay += (targetUp - m_uploadDisplay) * 0.25;
     }
     const auto setReadout = [](QLabel *valueLabel, QLabel *unitLabel, const qreal bytesPerSecond)
     {
@@ -343,6 +350,8 @@ void SpeedWidget::update()
     };
     setReadout(m_downloadValue, m_downloadUnit, m_downloadDisplay);
     setReadout(m_uploadValue, m_uploadUnit, m_uploadDisplay);
+
+
 }
 
 void SpeedWidget::updateStats()

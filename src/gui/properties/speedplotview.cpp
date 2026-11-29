@@ -31,6 +31,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -55,6 +56,11 @@
 
 namespace
 {
+    // Versioned history format. Any file without this magic/version (the
+    // pre-gap layout) is discarded instead of being misread as samples.
+    constexpr quint32 historyMagic = 0x54504C32;  // "TPL2"
+    constexpr quint32 historyVersion = 2;
+
     // Nice Y ticks from the 1 / 2 / 2.5 / 5 x 10^n sequence, chosen in
     // the display unit so the labels are round numbers in that unit.
     struct YScale
@@ -132,10 +138,10 @@ bool SpeedPlotView::Averager::push(const SampleData &sampleData)
     for (int id = UP; id < NB_GRAPHS; ++id)
         m_accumulator[id] += sampleData[id];
 
-    // system may go to sleep, that can cause very big elapsed interval
-    const milliseconds updateInterval {static_cast<int64_t>(BitTorrent::Session::instance()->refreshInterval() * 1.25)};
-    const milliseconds maxElapsed {std::max(updateInterval, m_resolution)};
-    const milliseconds elapsed {std::min(milliseconds {m_lastSampleTime.elapsed()}, maxElapsed)};
+    // One pushed sample may never represent more than the averager's
+    // resolution. Session refreshes can be slower than 1s; clamping keeps
+    // the x mapping and the trimming window consistent with the buffer.
+    const milliseconds elapsed {std::min(milliseconds {m_lastSampleTime.elapsed()}, m_resolution)};
     if (elapsed < m_resolution)
         return false; // still accumulating
 
@@ -182,6 +188,7 @@ QByteArray SpeedPlotView::Averager::saveState() const
 {
     QByteArray data;
     QDataStream stream(&data, QIODevice::WriteOnly);
+    stream << historyMagic << historyVersion;
     stream << static_cast<quint32>(m_sink.size());
     for (const Sample &sample : m_sink)
     {
@@ -193,12 +200,18 @@ QByteArray SpeedPlotView::Averager::saveState() const
     return data;
 }
 
-void SpeedPlotView::Averager::restoreState(const QByteArray &data, const bool gap)
+bool SpeedPlotView::Averager::restoreState(const QByteArray &data, const bool gap)
 {
     m_sink.clear();
     m_currentDuration = 0ms;
 
     QDataStream stream(data);
+    quint32 magic = 0;
+    quint32 version = 0;
+    stream >> magic >> version;
+    if ((magic != historyMagic) || (version != historyVersion))
+        return false;  // old/broken format: ignore it completely
+
     quint32 size = 0;
     stream >> size;
     for (quint32 i = 0; (i < size) && !stream.atEnd(); ++i)
@@ -210,7 +223,9 @@ void SpeedPlotView::Averager::restoreState(const QByteArray &data, const bool ga
         for (int id = UP; id < NB_GRAPHS; ++id)
             stream >> sample.data[id];
         stream >> sample.gap;
-        if (sample.duration <= 0ms)
+        // Never trust a restored duration: a corrupt/legacy file must not
+        // create a sample that maps to the far left or spans a visible gap.
+        if ((sample.duration <= 0ms) || (sample.duration > m_resolution))
             continue;
         m_sink.push_back(sample);
         m_currentDuration += sample.duration;
@@ -224,6 +239,7 @@ void SpeedPlotView::Averager::restoreState(const QByteArray &data, const bool ga
     }
     m_gapPending = (gap && !m_sink.empty());
     m_lastSampleTime.restart();
+    return true;
 }
 
 const SpeedPlotView::DataCircularBuffer &SpeedPlotView::Averager::data() const
@@ -279,6 +295,12 @@ SpeedPlotView::SpeedPlotView(QWidget *parent)
     m_lerpTimer.setInterval(16);
     connect(&m_lerpTimer, &QTimer::timeout, this, &SpeedPlotView::updateLerp);
     connect(qApp, &QCoreApplication::aboutToQuit, this, &SpeedPlotView::saveHistory);
+    // Windows may be closed into the tray (or killed) without aboutToQuit,
+    // so keep the history on disk while the app is running too.
+    auto *saveTimer = new QTimer(this);
+    saveTimer->setInterval(30s);
+    connect(saveTimer, &QTimer::timeout, this, &SpeedPlotView::saveHistory);
+    saveTimer->start();
     restoreHistory();
     seedQAData();
 }
@@ -305,6 +327,12 @@ void SpeedPlotView::pushPoint(const SpeedPlotView::SampleData &point)
             }
         }
     }
+}
+
+quint64 SpeedPlotView::newestValue(const GraphID id) const
+{
+    const DataCircularBuffer &queue = currentData();
+    return queue.empty() ? 0 : queue.back().data[id];
 }
 
 void SpeedPlotView::setPeriod(const TimePeriod period)
@@ -421,6 +449,7 @@ void SpeedPlotView::saveHistory()
     storage->storeValue(u"SpeedPlot/History6Hour"_s, m_averager6Hour.saveState());
     storage->storeValue(u"SpeedPlot/History12Hour"_s, m_averager12Hour.saveState());
     storage->storeValue(u"SpeedPlot/History24Hour"_s, m_averager24Hour.saveState());
+    storage->save();  // do not rely on the debounced timer during shutdown
 }
 
 void SpeedPlotView::restoreHistory()
@@ -429,11 +458,16 @@ void SpeedPlotView::restoreHistory()
     const qint64 lastSave = storage->loadValue(u"SpeedPlot/LastSave"_s, QVariant {}).toLongLong();
     const bool gap = (lastSave <= 0)
         || ((QDateTime::currentMSecsSinceEpoch() - lastSave) > 60'000);
-    m_averager5Min.restoreState(storage->loadValue(u"SpeedPlot/History5Min"_s, QVariant {}).toByteArray(), gap);
-    m_averager30Min.restoreState(storage->loadValue(u"SpeedPlot/History30Min"_s, QVariant {}).toByteArray(), gap);
-    m_averager6Hour.restoreState(storage->loadValue(u"SpeedPlot/History6Hour"_s, QVariant {}).toByteArray(), gap);
-    m_averager12Hour.restoreState(storage->loadValue(u"SpeedPlot/History12Hour"_s, QVariant {}).toByteArray(), gap);
-    m_averager24Hour.restoreState(storage->loadValue(u"SpeedPlot/History24Hour"_s, QVariant {}).toByteArray(), gap);
+    const auto restore = [storage, gap](const QString &key, Averager &averager)
+    {
+        if (!averager.restoreState(storage->loadValue(key, QVariant {}).toByteArray(), gap))
+            storage->removeValue(key);  // delete old/broken history on sight
+    };
+    restore(u"SpeedPlot/History5Min"_s, m_averager5Min);
+    restore(u"SpeedPlot/History30Min"_s, m_averager30Min);
+    restore(u"SpeedPlot/History6Hour"_s, m_averager6Hour);
+    restore(u"SpeedPlot/History12Hour"_s, m_averager12Hour);
+    restore(u"SpeedPlot/History24Hour"_s, m_averager24Hour);
 }
 
 void SpeedPlotView::updateLerp()
@@ -548,6 +582,8 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
         for (int i = static_cast<int>(queue.size()) - 1; i >= 0; --i)
         {
             const qreal x = plot.right() - (duration.count() * xTickSize);
+            if (x < plot.left())
+                break;  // older than the visible period: skip, never clamp
             const qreal y = plot.bottom() - std::min<qreal>(1.0, static_cast<qreal>(queue[i].data[id]) / yMax) * plot.height();
             rawPoints.prepend(QPointF(x, y));
             rawDurations.prepend(duration);
@@ -601,9 +637,14 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
             bool gap = false;
         };
         QMap<int, Bucket> buckets;
+        qreal lastRawX = -std::numeric_limits<qreal>::infinity();
         for (int i = 0; i < rawPoints.size(); ++i)
         {
-            const int key = static_cast<int>(std::floor((rawPoints.at(i).x() - plot.left()) / bucketWidth));
+            const qreal x = rawPoints.at(i).x();
+            if (x < lastRawX - 0.5)
+                continue;  // out-of-order sample: drop it rather than bending back
+            lastRawX = x;
+            const int key = static_cast<int>(std::floor((x - plot.left()) / bucketWidth));
             Bucket &bucket = buckets[key];
             bucket.x += rawPoints.at(i).x();
             bucket.y += smoothedY.at(i);
@@ -649,12 +690,29 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
             {
                 if (started)
                     closeSubpath(series.points.at(i - 1));
-                series.path.moveTo(p1);
-                series.fill.moveTo(p1);
-                subpathStartX = p1.x();
+                QPointF start = p1;
+                if (started)
+                {
+                    // Make a restart gap readable: leave a short blank span
+                    // instead of a 2px seam between adjacent samples.
+                    const qreal pad = qMin<qreal>(8, plot.width() * 0.012);
+                    const qreal nextX = ((i + 1) < series.points.size())
+                        ? series.points.at(i + 1).x() : p1.x();
+                    start.rx() = qMin(p1.x() + pad, qMax(p1.x(), nextX - 2));
+                }
+                series.path.moveTo(start);
+                series.fill.moveTo(start);
+                subpathStartX = start.x();
                 started = true;
-                continue;
             }
+            // The last point was reached by the previous segment. Reading
+            // at(i + 1) here used to be out of bounds and drew a diagonal to
+            // garbage coordinates (usually the plot's top-left corner).
+            if ((i + 1) >= series.points.size())
+                break;
+            if (series.gaps.at(i + 1))
+                continue;  // next point starts a new subpath: no connecting line
+
             const QPointF &p0 = series.points.at(std::max(0, i - 1));
             const QPointF &p2 = series.points.at(i + 1);
             const QPointF &p3 = series.points.at(std::min(static_cast<int>(series.points.size()) - 1, i + 2));
