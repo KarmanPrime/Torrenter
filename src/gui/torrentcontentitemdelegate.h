@@ -50,6 +50,7 @@ public:
     // Column widths derived from the current font, so the header/values and
     // the priority editor never spill into a neighbouring column at any DPI.
     static int sizeColumnWidth(const QFont &font);
+    static int priorityControlWidth(const QFont &font);
     static int priorityColumnWidth(const QFont &font);
 
     void setEditorData(QWidget *editor, const QModelIndex &index) const override;

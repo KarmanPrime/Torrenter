@@ -148,8 +148,9 @@ QDialog QTextEdit, QDialog QPlainTextEdit, QDialog FsPathEdit {
   border-radius: 8px; padding: 0 10px; min-height: 32px; selection-background-color: ${selectedStrong}; }
 QDialog QLineEdit:hover, QDialog QComboBox:hover, QDialog QSpinBox:hover,
 QDialog QDoubleSpinBox:hover { border-color: ${lineStrong}; }
-/* In-cell priority editor: must fit inside one tree row, not the 32px field height. */
-QDialog QComboBox[priorityCell="true"] { min-height: 0; max-height: 26px; padding: 0 8px; border-radius: 6px; }
+/* Transient in-cell priority editor: same 24px pill as the painted one. */
+QDialog QComboBox[priorityCell="true"] { min-height: 0; max-height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
+QTreeView QComboBox[priorityCell="true"] { min-height: 0; max-height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
 QDialog QPushButton { min-height: 32px; border-radius: 8px; padding: 0 14px; color: ${text1};
   background: ${raised}; border: 1px solid ${line}; }
 QDialog QPushButton:default, QDialog QPushButton[variant="primary"] {

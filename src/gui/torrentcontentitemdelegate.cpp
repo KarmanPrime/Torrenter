@@ -29,9 +29,11 @@
 
 #include "torrentcontentitemdelegate.h"
 
+#include <QApplication>
 #include <QComboBox>
 #include <QFont>
 #include <QFontMetrics>
+#include <QIcon>
 #include <QModelIndex>
 #include <QMouseEvent>
 #include <QPainter>
@@ -40,6 +42,7 @@
 #include <QPolygonF>
 #include <QProgressBar>
 #include <QSize>
+#include <QStyle>
 #include <QTransform>
 #include <QTreeView>
 
@@ -68,6 +71,24 @@ namespace
             x += 18;  // expand arrow
 
         return {x, option.rect.top() + (option.rect.height() - 16) / 2, 16, 16};
+    }
+
+    // Same font for the painted pill and the transient combo editor, so the
+    // label never changes width when the editor opens on click.
+    QFont priorityFont(const QFont &base)
+    {
+        QFont font = base;
+        font.setPixelSize(12);
+        font.setWeight(QFont::Medium);
+        return font;
+    }
+
+    QRect priorityPillRect(const QStyleOptionViewItem &option)
+    {
+        const int width = qMin(TorrentContentItemDelegate::priorityControlWidth(option.font),
+            option.rect.width() - 16);
+        return {option.rect.left() + 8, option.rect.top() + (option.rect.height() - 24) / 2,
+            qMax(0, width), 24};
     }
 
     // Keep the 16px logical box aligned to whole device pixels at fractional
@@ -146,23 +167,28 @@ TorrentContentItemDelegate::TorrentContentItemDelegate(QWidget *parent)
 
 int TorrentContentItemDelegate::sizeColumnWidth(const QFont &font)
 {
-    // Widest realistic value, plus 12px padding on each side so the
-    // right-aligned numbers stay clear of the Priority column.
+    // Widest realistic value, plus 12px padding on each side. The actual
+    // right gap is painted explicitly in paint() so it stays consistent.
     return QFontMetrics {font}.horizontalAdvance(u"1,023.9 MiB"_s) + 24;
+}
+
+int TorrentContentItemDelegate::priorityControlWidth(const QFont &font)
+{
+    // Compact pill: longest label + left/right padding + 12px chevron lane.
+    // Clamped so the control stays usable but never crowds the Size column.
+    const QFontMetrics metrics {priorityFont(font)};
+    const int label = metrics.horizontalAdvance(tr("Do not download", "Do not download (priority)"));
+    const int widest = qMax(qMax(label, metrics.horizontalAdvance(tr("Normal", "Normal (priority)"))),
+        qMax(metrics.horizontalAdvance(tr("Maximum", "Maximum (priority)")),
+            metrics.horizontalAdvance(tr("Mixed", "Mixed (priorities)"))));
+    return qBound(110, widest + 8 + 12 + 10, 120);
 }
 
 int TorrentContentItemDelegate::priorityColumnWidth(const QFont &font)
 {
-    // Measure the actual editor (frame + arrow included) and reserve 8px on
-    // each side; the cell then always contains its combo box.
-    QComboBox editor;
-    editor.setFont(font);
-    editor.addItem(tr("Do not download", "Do not download (priority)"));
-    editor.addItem(tr("Normal", "Normal (priority)"));
-    editor.addItem(tr("High", "High (priority)"));
-    editor.addItem(tr("Maximum", "Maximum (priority)"));
-    editor.addItem(tr("Mixed", "Mixed (priorities)"));
-    return editor.sizeHint().width() + 16;
+    // 8px padding on each side of the pill, plus 8px of breathing room at the
+    // right edge of the column.
+    return priorityControlWidth(font) + 16;
 }
 
 void TorrentContentItemDelegate::setEditorData(QWidget *editor, const QModelIndex &index) const
@@ -196,6 +222,7 @@ QWidget *TorrentContentItemDelegate::createEditor(QWidget *parent, const QStyleO
         return nullptr;
 
     auto *editor = new QComboBox(parent);
+    editor->setFont(priorityFont(editor->font()));
     editor->setAutoFillBackground(true);
     editor->setFocusPolicy(Qt::StrongFocus);
     editor->setMinimumWidth(0);  // never force the cell wider than its column
@@ -215,9 +242,14 @@ QWidget *TorrentContentItemDelegate::createEditor(QWidget *parent, const QStyleO
         editor->addItem(tr("Mixed", "Mixed (priorities)"));
     }
 
-    connect(editor, &QComboBox::currentIndexChanged, this, [this, editor]()
+    // Commit only on an explicit choice, then close immediately: a single
+    // click opens the real editor, selection closes it, and the row goes back
+    // to the painted pill. No persistent editor is left behind.
+    connect(editor, &QComboBox::activated, this, [this, editor]()
     {
-        emit const_cast<TorrentContentItemDelegate *>(this)->commitData(editor);
+        auto *self = const_cast<TorrentContentItemDelegate *>(this);
+        emit self->commitData(editor);
+        emit self->closeEditor(editor, QAbstractItemDelegate::SubmitModelCache);
     });
 
     return editor;
@@ -264,12 +296,10 @@ void TorrentContentItemDelegate::setModelData(QWidget *editor, QAbstractItemMode
 
 void TorrentContentItemDelegate::updateEditorGeometry(QWidget *editor, const QStyleOptionViewItem &option, const QModelIndex &) const
 {
-    // 8px cell padding on each side, and a slightly shorter, vertically
-    // centred editor so it never touches the neighbouring rows.
-    const int h = qMin(26, option.rect.height() - 8);
-    QRect geometry = option.rect.adjusted(8, (option.rect.height() - h) / 2, -8, 0);
-    geometry.setHeight(h);
-    editor->setFixedHeight(h);
+    // The transient editor uses exactly the painted pill's rect, so opening
+    // and closing it never changes the cell's appearance or width.
+    const QRect geometry = priorityPillRect(option);
+    editor->setFixedSize(geometry.size());
     editor->setGeometry(geometry);
 }
 
@@ -378,16 +408,46 @@ void TorrentContentItemDelegate::paint(QPainter *painter, const QStyleOptionView
             m_progressBarPainter.paint(painter, customOption, index.data().toString(), progress);
         }
         break;
+    case TorrentContentModelItem::COL_SIZE:
+        {
+            // Right-align with an explicit 12px inset; the model's DisplayRole
+            // text is drawn here instead of by the base delegate so the gap to
+            // the Priority pill is deterministic at every DPI.
+            QStyleOptionViewItem panel {option};
+            panel.text.clear();
+            panel.icon = QIcon {};
+            panel.features &= ~(QStyleOptionViewItem::HasDisplay
+                | QStyleOptionViewItem::HasDecoration
+                | QStyleOptionViewItem::HasCheckIndicator);
+            QStyle *style = option.widget ? option.widget->style() : QApplication::style();
+            style->drawPrimitive(QStyle::PE_PanelItemViewItem, &panel, painter, option.widget);
+
+            QFont font = option.font;
+            font.setPixelSize(12);
+            painter->setFont(font);
+            painter->setPen(color(ThemeTokens::Token::Text1));
+            painter->drawText(option.rect.adjusted(0, 0, -12, 0),
+                Qt::AlignRight | Qt::AlignVCenter, index.data().toString());
+        }
+        break;
     case TorrentContentModelItem::COL_PRIO:
         {
-            QStyleOptionViewItem base {option};
-            base.text.clear();
-            base.features &= ~QStyleOptionViewItem::HasDisplay;
-            QStyledItemDelegate::paint(painter, base, index);
+            // Draw only the row panel. QStyledItemDelegate::paint() would run
+            // initStyleOption() again and paint the raw DisplayRole text
+            // ("Normal") underneath our compact pill.
+            QStyleOptionViewItem panel {option};
+            panel.text.clear();
+            panel.icon = QIcon {};
+            panel.features &= ~(QStyleOptionViewItem::HasDisplay
+                | QStyleOptionViewItem::HasDecoration
+                | QStyleOptionViewItem::HasCheckIndicator);
+            QStyle *style = option.widget ? option.widget->style() : QApplication::style();
+            style->drawPrimitive(QStyle::PE_PanelItemViewItem, &panel, painter, option.widget);
+
             const auto priority = static_cast<BitTorrent::DownloadPriority>(
                 index.data(TorrentContentModel::UnderlyingDataRole).toInt());
             QString text;
-            ThemeTokens::Token token = ThemeTokens::Token::Text2;
+            ThemeTokens::Token token = ThemeTokens::Token::Text1;
             switch (priority)
             {
             case BitTorrent::DownloadPriority::Ignored:
@@ -399,24 +459,27 @@ void TorrentContentItemDelegate::paint(QPainter *painter, const QStyleOptionView
             case BitTorrent::DownloadPriority::Mixed:
                 text = tr("Mixed"); token = ThemeTokens::Token::Text2; break;
             default:
-                text = tr("Normal"); token = ThemeTokens::Token::Text2; break;
+                text = tr("Normal"); token = ThemeTokens::Token::Text1; break;
             }
-            const QRect pill {option.rect.left() + 8, option.rect.top() + (option.rect.height() - 24) / 2
-                , option.rect.width() - 16, 24};
-            const QColor ink = color(token);
+
+            const QRect pill = priorityPillRect(option);
+            if (pill.isEmpty())
+                break;
+
             QPainterPath shape;
             shape.addRoundedRect(pill, 6, 6);
-            painter->setPen(QPen(ink, 1));
-            painter->setBrush(ink);
+            painter->setPen(QPen(color(ThemeTokens::Token::Line), 1));
+            painter->setBrush(color(ThemeTokens::Token::Raised));
             painter->drawPath(shape);
-            QFont font = option.font;
-            font.setPixelSize(12);
-            font.setWeight(QFont::Medium);
+
+            const QFont font = priorityFont(option.font);
             painter->setFont(font);
-            painter->setPen(color(ThemeTokens::Token::Raised));
-            painter->drawText(pill.adjusted(8, 0, -20, 0), Qt::AlignLeft | Qt::AlignVCenter, text);
-            TorrenterIcons::icon(u"chevrons-up-down"_s, ThemeTokens::Token::Text4, mode)
-                .paint(painter, QRect(pill.right() - 18, pill.top() + 5, 12, 12));
+            painter->setPen(color(token));
+            const QRect textRect = pill.adjusted(6, 0, -14, 0);
+            painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter,
+                QFontMetrics(font).elidedText(text, Qt::ElideRight, textRect.width()));
+            TorrenterIcons::icon(u"chevrons-up-down"_s, ThemeTokens::Token::Text3, mode)
+                .paint(painter, QRect(pill.right() - 14, pill.top() + (pill.height() - 12) / 2, 10, 12));
         }
         break;
     default:
