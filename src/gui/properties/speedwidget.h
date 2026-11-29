@@ -29,6 +29,7 @@
 #pragma once
 
 #include <QComboBox>
+#include <QHash>
 #include <QWidget>
 
 #include <QLocale>
@@ -37,6 +38,7 @@ class QFrame;
 class QHBoxLayout;
 class QLabel;
 class QMenu;
+class QResizeEvent;
 class QVBoxLayout;
 class SegmentedControl;
 
@@ -70,13 +72,17 @@ private slots:
     void onPeriodChange(int period);
     void onGraphChange(int id);
     void update();
+    void updateStats();
 
 private:
     void loadSettings();
     void saveSettings() const;
+    void resizeEvent(QResizeEvent *event) override;
 
     QVBoxLayout *m_layout = nullptr;
     QHBoxLayout *m_hlayout = nullptr;
+    QFrame *m_card = nullptr;
+    QFrame *m_statsColumn = nullptr;
     QLabel *m_periodLabel = nullptr;
     QComboBox *m_periodCombobox = nullptr;
     SegmentedControl *m_periodSegments = nullptr;
@@ -93,4 +99,5 @@ private:
     ComboBoxMenuButton *m_graphsButton = nullptr;
     QMenu *m_graphsMenu = nullptr;
     QList<QAction *> m_graphsMenuActions;
+    QHash<QString, QLabel *> m_statsValues;
 };

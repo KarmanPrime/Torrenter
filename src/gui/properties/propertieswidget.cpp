@@ -1047,11 +1047,15 @@ void PropertiesWidget::readSettings()
         auto *hSplitter = static_cast<QSplitter *>(parentWidget());
         hSplitter->setSizes(m_slideSizes);
     }
-    const int currentTab = pref->getPropCurTab();
+    // Startup always opens on Speed (§5.7). A tab saved from a previous
+    // run is ignored; clicks in the current session still persist via
+    // saveSettings() and stay in force when another torrent is selected.
+    const int startupTab = PropTabBar::SpeedTab;
     const bool visible = pref->getPropVisible();
-    m_expandedTabIndex = currentTab;
+    m_expandedTabIndex = startupTab;
     m_ui->filesList->header()->restoreState(pref->getPropFileListState());
-    m_tabBar->setCurrentIndex(currentTab);
+    m_tabBar->setCurrentIndex(startupTab);
+    m_ui->stackedProperties->setCurrentIndex(startupTab);
     if (!visible)
     {
         setVisibility(false);

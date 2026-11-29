@@ -29,7 +29,10 @@
 #include "speedwidget.h"
 
 #include <QDateTime>
+#include <QFont>
 #include <QFrame>
+#include <QResizeEvent>
+#include <QSizePolicy>
 #include <QToolButton>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -38,12 +41,16 @@
 
 #include "base/bittorrent/session.h"
 #include "base/bittorrent/sessionstatus.h"
+#include "base/bittorrent/cachestatus.h"
 #include "base/preferences.h"
 #include "base/utils/misc.h"
+#include "base/utils/string.h"
 #include "gui/themetokens.h"
+#include "gui/torrentericons.h"
 #include "gui/widgets/segmentedcontrol.h"
 #include "propertieswidget.h"
 #include "speedplotview.h"
+
 
 ComboBoxMenuButton::ComboBoxMenuButton(QWidget *parent, QMenu *menu)
     : QComboBox(parent)
@@ -64,10 +71,22 @@ SpeedWidget::SpeedWidget(PropertiesWidget *parent)
 {
     m_layout = new QVBoxLayout(this);
     m_layout->setContentsMargins(0, 0, 0, 0);
-    m_layout->setSpacing(3);
+    m_layout->setSpacing(0);
+
+    auto *outer = new QHBoxLayout();
+    outer->setContentsMargins(16, 16, 16, 16);
+    outer->setSpacing(16);
+
+    m_card = new QFrame(this);
+    m_card->setObjectName(u"speedCard"_s);
+    m_card->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    auto *cardLayout = new QVBoxLayout(m_card);
+    cardLayout->setContentsMargins(16, 16, 16, 16);
+    cardLayout->setSpacing(10);
 
     m_hlayout = new QHBoxLayout();
     m_hlayout->setContentsMargins(0, 0, 0, 0);
+    m_hlayout->setSpacing(12);
 
     // Header readouts: caption + colored dot above a large tabular value.
     const auto makeReadout = [this](const QString &caption, ThemeTokens::Token dotToken,
@@ -158,6 +177,8 @@ SpeedWidget::SpeedWidget(PropertiesWidget *parent)
     m_graphsButton->setObjectName(u"graphsMenuButton"_s);
     m_graphsButton->setFixedHeight(28);
     m_graphsButton->setProperty("variant", u"ghost"_s);
+    m_graphsButton->setItemIcon(0, TorrenterIcons::icon(u"chart-line"_s,
+        ThemeTokens::color(ThemeTokens::Token::Text2, ThemeTokens::currentMode())));
 
     m_hlayout->addWidget(m_periodLabel);
     m_hlayout->addWidget(m_periodCombobox);
@@ -165,13 +186,94 @@ SpeedWidget::SpeedWidget(PropertiesWidget *parent)
     m_hlayout->addStretch();
     m_hlayout->addWidget(m_graphsButton);
 
-    m_plot = new SpeedPlotView(this);
+    m_plot = new SpeedPlotView(m_card);
     connect(BitTorrent::Session::instance(), &BitTorrent::Session::statsUpdated, this, &SpeedWidget::update);
+    connect(BitTorrent::Session::instance(), &BitTorrent::Session::statsUpdated, this, &SpeedWidget::updateStats);
 
-    m_layout->addLayout(m_hlayout);
-    m_layout->addWidget(m_plot);
+    cardLayout->addLayout(m_hlayout);
+    cardLayout->addWidget(m_plot, 1);
+    outer->addWidget(m_card, 1);
+
+    const auto setTabular = [](QLabel *label)
+    {
+        QFont font = label->font();
+        font.setFeature(QFont::Tag("tnum"), 1);
+        label->setFont(font);
+    };
+    using StatRow = QPair<QString, QString>;
+    const auto makeStatsCard = [this, &setTabular](const QString &title, const QString &glyph,
+        const QList<StatRow> &rows)
+    {
+        auto *card = new QFrame(m_statsColumn);
+        card->setObjectName(u"statsCard"_s);
+        card->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+        auto *v = new QVBoxLayout(card);
+        v->setContentsMargins(16, 12, 16, 12);
+        v->setSpacing(0);
+        auto *head = new QHBoxLayout();
+        auto *icon = new QLabel(glyph, card);
+        icon->setObjectName(u"statsCardIcon"_s);
+        auto *name = new QLabel(title, card);
+        name->setObjectName(u"statsCardTitle"_s);
+        head->addWidget(icon);
+        head->addWidget(name);
+        head->addStretch();
+        v->addLayout(head);
+        v->addSpacing(8);
+        for (int i = 0; i < rows.size(); ++i)
+        {
+            auto *row = new QHBoxLayout();
+            row->setContentsMargins(0, 0, 0, 0);
+            row->setSpacing(8);
+            auto *label = new QLabel(rows.at(i).first, card);
+            label->setObjectName(u"statLabel"_s);
+            auto *value = new QLabel(u"—"_s, card);
+            value->setObjectName(u"statsValue"_s);
+            value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            setTabular(value);
+            m_statsValues.insert(rows.at(i).second, value);
+            row->addWidget(label);
+            row->addStretch();
+            row->addWidget(value);
+            v->addLayout(row);
+            if (i < (rows.size() - 1))
+            {
+                auto *line = new QFrame(card);
+                line->setObjectName(u"statsHairline"_s);
+                line->setFrameShape(QFrame::NoFrame);
+                line->setFixedHeight(1);
+                v->addWidget(line);
+            }
+        }
+        return card;
+    };
+
+    m_statsColumn = new QFrame(this);
+    m_statsColumn->setObjectName(u"speedStatsColumn"_s);
+    m_statsColumn->setFixedWidth(300);
+    auto *statsLayout = new QVBoxLayout(m_statsColumn);
+    statsLayout->setContentsMargins(0, 0, 0, 0);
+    statsLayout->setSpacing(12);
+    statsLayout->addWidget(makeStatsCard(tr("All time"), u"∞"_s, {
+        {tr("Downloaded"), u"downloaded"_s},
+        {tr("Uploaded"), u"uploaded"_s},
+        {tr("Share ratio"), u"ratio"_s},
+        {tr("Connected peers"), u"peers"_s}
+    }));
+    statsLayout->addWidget(makeStatsCard(tr("Disk & cache"), u"▤"_s, {
+        {tr("Session waste"), u"waste"_s},
+        {tr("Total buffer size"), u"buffer"_s},
+        {tr("Queued I/O jobs"), u"jobs"_s},
+        {tr("Avg. time in queue"), u"jobTime"_s},
+        {tr("Total queued size"), u"queued"_s}
+    }));
+    statsLayout->addStretch(1);
+    outer->addWidget(m_statsColumn);
+
+    m_layout->addLayout(outer);
 
     loadSettings();
+    updateStats();
 
     m_plot->show();
 }
@@ -223,6 +325,38 @@ void SpeedWidget::update()
     };
     setReadout(m_downloadValue, m_downloadUnit, m_downloadDisplay);
     setReadout(m_uploadValue, m_uploadUnit, m_uploadDisplay);
+}
+
+void SpeedWidget::updateStats()
+{
+    const BitTorrent::SessionStatus &ss = BitTorrent::Session::instance()->status();
+    const BitTorrent::CacheStatus &cs = BitTorrent::Session::instance()->cacheStatus();
+    const auto set = [this](const QString &key, const QString &value)
+    {
+        if (QLabel *label = m_statsValues.value(key))
+            label->setText(value);
+    };
+
+    const qint64 allTimeDownload = ss.allTimeDownload;
+    const qint64 allTimeUpload = ss.allTimeUpload;
+    set(u"downloaded"_s, Utils::Misc::friendlyUnit(allTimeDownload));
+    set(u"uploaded"_s, Utils::Misc::friendlyUnit(allTimeUpload));
+    set(u"ratio"_s, ((allTimeDownload > 0) && (allTimeUpload > 0))
+        ? Utils::String::fromDouble(static_cast<qreal>(allTimeUpload) / allTimeDownload, 2)
+        : u"-"_s);
+    set(u"peers"_s, QString::number(ss.peersCount));
+    set(u"waste"_s, Utils::Misc::friendlyUnit(ss.totalWasted));
+    set(u"buffer"_s, Utils::Misc::friendlyUnit(cs.totalUsedBuffers * 16 * 1024));
+    set(u"jobs"_s, QString::number(cs.jobQueueLength));
+    set(u"jobTime"_s, tr("%1 μs").arg(cs.averageJobTime));
+    set(u"queued"_s, Utils::Misc::friendlyUnit(cs.queuedBytes));
+}
+
+void SpeedWidget::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    if (m_statsColumn != nullptr)
+        m_statsColumn->setVisible(width() >= 900);
 }
 
 void SpeedWidget::onPeriodChange(int period)

@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include <QFontMetrics>
 #include <QApplication>
 #include <QLocale>
 #include <QToolTip>
@@ -98,7 +99,10 @@ namespace
     QString formatLabel(const qreal argValue, const Utils::Misc::SizeUnit unit)
     {
         // check is there need for digits after decimal separator
-        const int precision = (argValue < 10) ? friendlyUnitPrecision(unit) : 0;
+        int precision = (argValue < 10) ? friendlyUnitPrecision(unit) : 0;
+        // "8 KiB/s" reads better than "8.0 KiB/s"
+        if (std::abs(argValue - std::round(argValue)) < 1e-6)
+            precision = 0;
         return QLocale::system().toString(argValue, 'f', precision)
                + QChar::Nbsp + unitString(unit, true);
     }
@@ -384,6 +388,7 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
     // Y labels on the right of the plot.
     QFont labelFont = painter.font();
     labelFont.setPixelSize(11);
+    labelFont.setFeature(QFont::Tag("tnum"), 1);
     painter.setFont(labelFont);
     painter.setPen(text3);
     for (int i = 0; i <= 4; ++i)
@@ -450,7 +455,15 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
         if (series.points.size() < 2)
             continue;
 
-        // Catmull-Rom spline converted to cubic Beziers.
+        // Catmull-Rom spline converted to cubic Beziers. Clamp the control
+        // points into the plot so spikes cannot dip below zero or overshoot
+        // into the Y labels.
+        const auto clampToPlot = [&plot](QPointF p)
+        {
+            p.setX(qBound(plot.left(), p.x(), plot.right()));
+            p.setY(qBound(plot.top(), p.y(), plot.bottom()));
+            return p;
+        };
         series.path.moveTo(series.points.first());
         for (int i = 0; i < series.points.size() - 1; ++i)
         {
@@ -458,8 +471,12 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
             const QPointF &p1 = series.points.at(i);
             const QPointF &p2 = series.points.at(i + 1);
             const QPointF &p3 = series.points.at(std::min(static_cast<int>(series.points.size()) - 1, i + 2));
-            series.path.cubicTo(p1 + (p2 - p0) / 6.0, p2 - (p3 - p1) / 6.0, p2);
+            const QPointF c1 = clampToPlot(p1 + (p2 - p0) / 6.0);
+            const QPointF c2 = clampToPlot(p2 - (p3 - p1) / 6.0);
+            series.path.cubicTo(c1, c2, p2);
         }
+        // Close the fill straight down from the last point, along the
+        // baseline, and back up at the first point. No diagonal wedge.
         series.fill = series.path;
         series.fill.lineTo(series.points.last().x(), plot.bottom());
         series.fill.lineTo(series.points.first().x(), plot.bottom());
@@ -469,13 +486,22 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
 
     painter.save();
     painter.setClipRect(plot);
-    if (!seriesList.isEmpty())
+    const Series *fillSeries = nullptr;
+    for (const Series &series : seriesList)
     {
-        const QColor downColor = m_properties[seriesList.first().id].pen.color();
-        // Gradient fill under the first visible series, with an 8% left fade-in.
+        if (series.id == DOWN)
+        {
+            fillSeries = &series;
+            break;
+        }
+    }
+    if (fillSeries != nullptr)
+    {
+        // Gradient fill under Download only, with an 8% left fade-in.
         const int strips = 16;
         const qreal fadeWidth = plot.width() * 0.08;
-        const auto drawFadedFill = [&painter, &plot, &downColor, &seriesList](const QRectF &band, const qreal alpha)
+        const QColor downColor = m_properties[DOWN].pen.color();
+        const auto drawFadedFill = [&painter, &plot, &downColor, fillSeries](const QRectF &band, const qreal alpha)
         {
             painter.setClipRect(band);
             QColor start = downColor;
@@ -485,7 +511,7 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
             QLinearGradient gradient(QPointF(0, plot.top()), QPointF(0, plot.bottom()));
             gradient.setColorAt(0, start);
             gradient.setColorAt(1, end);
-            painter.fillPath(seriesList.first().fill, gradient);
+            painter.fillPath(fillSeries->fill, gradient);
         };
         for (int strip = 0; strip < strips; ++strip)
         {
@@ -538,7 +564,10 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
                 index = i;
             }
         }
-        QString tooltip = u"<b>"_s + relativeTime(hoverSeries.durations.at(index)) + u"</b>"_s;
+        // Draw the tooltip into the plot itself so it is part of the
+        // captured widget (a QToolTip would be a separate top-level window).
+        QStringList tipLines {relativeTime(hoverSeries.durations.at(index))};
+        QList<QColor> tipColors {ThemeTokens::color(ThemeTokens::Token::TooltipText, ThemeTokens::currentMode())};
         for (const Series &series : seriesList)
         {
             if (index >= series.points.size())
@@ -546,16 +575,52 @@ void SpeedPlotView::paintEvent(QPaintEvent *)
             const QPointF marker = series.points.at(index);
             painter.setPen(QPen {m_properties[series.id].pen.color(), 2});
             painter.setBrush(Qt::NoBrush);
-            painter.drawEllipse(marker, 2, 2);
+            painter.drawEllipse(marker, 2, 2);  // 4px ring marker
             const int sourceIndex = series.sourceIndexes.at(index);
             const QVariant value = (sourceIndex >= 0 && sourceIndex < static_cast<int>(queue.size()))
                 ? QVariant {queue[sourceIndex].data[series.id]} : QVariant {};
-            tooltip += u"<br><span style='color:"_s + m_properties[series.id].pen.color().name() + u"'>● "_s
-                + m_properties[series.id].name.toHtmlEscaped() + u"</span> "_s
-                + Utils::Misc::friendlyUnit(value.toLongLong(), true).toHtmlEscaped();
+            tipLines += m_properties[series.id].name + u": "_s
+                + Utils::Misc::friendlyUnit(value.toLongLong(), true);
+            tipColors += m_properties[series.id].pen.color();
         }
-        const QPoint tooltipPos = mapToGlobal(m_hoverPos.toPoint() + QPoint(14, -84));
-        QToolTip::showText(tooltipPos, tooltip, viewport());
+
+        QFont tipFont = painter.font();
+        tipFont.setPixelSize(11);
+        const QFontMetrics tipMetrics {tipFont};
+        int tipWidth = 0;
+        for (const QString &line : tipLines)
+            tipWidth = qMax(tipWidth, tipMetrics.horizontalAdvance(line));
+        tipWidth += 42;  // 10px padding + 8px dot + 6px gap + 10px padding + slack
+        const int tipHeight = 14 + tipLines.size() * 17;
+        QRectF tip(m_hoverPos.x() + 14, m_hoverPos.y() - tipHeight - 10, tipWidth, tipHeight);
+        if (tip.right() > viewportRect.right() - 4)
+            tip.moveRight(m_hoverPos.x() - 14);
+        if (tip.top() < 4)
+            tip.moveTop(m_hoverPos.y() + 14);
+        if (tip.bottom() > viewportRect.bottom() - 4)
+            tip.moveBottom(viewportRect.bottom() - 4);
+
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        QPainterPath tipShape;
+        tipShape.addRoundedRect(tip, 8, 8);
+        painter.setPen(QPen(lineStrong, 1));
+        painter.setBrush(ThemeTokens::color(ThemeTokens::Token::TooltipBg, ThemeTokens::currentMode()));
+        painter.drawPath(tipShape);
+
+        painter.setFont(tipFont);
+        painter.setPen(tipColors.at(0));
+        painter.drawText(QRectF(tip.left() + 10, tip.top() + 6, tip.width() - 20, 17),
+            Qt::AlignLeft | Qt::AlignVCenter, tipLines.at(0));
+        for (int i = 1; i < tipLines.size(); ++i)
+        {
+            const qreal rowY = tip.top() + 6 + i * 17;
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(tipColors.at(i));
+            painter.drawEllipse(QPointF(tip.left() + 14, rowY + 8), 3.5, 3.5);
+            painter.setPen(tipColors.at(i));
+            painter.drawText(QRectF(tip.left() + 24, rowY, tip.width() - 34, 17),
+                Qt::AlignLeft | Qt::AlignVCenter, tipLines.at(i));
+        }
     }
     else
     {

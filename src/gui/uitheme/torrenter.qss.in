@@ -186,13 +186,21 @@ QComboBox#graphsMenuButton { color: ${text2}; font-size: 12.5px; min-height: 28p
   border: 1px solid ${line}; border-radius: 7px; background: ${raised}; padding: 0 10px; }
 QComboBox#graphsMenuButton:hover { color: ${text1}; background: ${hover}; border-color: ${lineStrong}; }
 SpeedPlotView { background: ${surface}; border: none; }
+SpeedWidget QFrame#speedCard, SpeedWidget QFrame#statsCard {
+  background: ${raised}; border: 1px solid ${line}; border-radius: 12px; }
+SpeedWidget QLabel#statsCardTitle { color: ${text1}; font-size: 13px; font-weight: 600; }
+SpeedWidget QLabel#statsCardIcon { color: ${text2}; font-size: 14px; }
+SpeedWidget QLabel#statLabel { color: ${text3}; font-size: 12px; }
+SpeedWidget QLabel#statsValue { color: ${text1}; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+SpeedWidget QFrame#statsHairline { background: ${lineSubtle}; border: none; }
 QToolTip { background: ${tooltipBg}; color: ${tooltipText}; border: 1px solid ${lineStrong}; border-radius: 7px; padding: 6px 9px; }
 
 /* Phase 2: segmented tabs */
 QTabBar { background: transparent; border: none; }
-QTabBar::tab { background: transparent; color: ${text2}; padding: 7px 14px; margin: 0 2px; border-radius: 8px; font-family: "Inter"; font-size: 9pt; }
+QTabBar::tab { background: transparent; color: ${text2}; padding: 7px 14px; margin: 0 2px; border-radius: 8px; border: none; outline: none; font-family: "Inter"; font-size: 9pt; }
 QTabBar::tab:hover { color: ${text1}; background: ${hover}; }
-QTabBar::tab:selected { background: ${raised}; color: ${text1}; }
+QTabBar::tab:selected { background: ${pressed}; color: ${text1}; border: none; outline: none; }
+QTabBar::tab:focus { outline: none; border: none; }
 /* Phase 2: + Add split button arrow */
 QToolButton[variant="primary"] { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 
