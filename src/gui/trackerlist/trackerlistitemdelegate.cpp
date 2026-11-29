@@ -28,10 +28,14 @@
 
 #include "trackerlistitemdelegate.h"
 
+#include <QApplication>
+#include <QFont>
+#include <QFontMetrics>
 #include <QModelIndex>
 #include <QPainter>
 #include <QPainterPath>
-#include <QFont>
+#include <QStyle>
+#include <QWidget>
 
 #include "gui/themetokens.h"
 #include "trackerlistmodel.h"
@@ -52,36 +56,72 @@ void TrackerListItemDelegate::paint(QPainter *painter, const QStyleOptionViewIte
         return;
     }
 
-    QStyleOptionViewItem base {option};
-    base.text.clear();
-    base.features &= ~QStyleOptionViewItem::HasDisplay;
-    QStyledItemDelegate::paint(painter, base, index);
+    // Single paint path for this column. QStyledItemDelegate::paint() calls
+    // initStyleOption(), which re-reads DisplayRole from the model, so clearing
+    // option.text here is not enough: it would draw a plain status text behind
+    // the pill. Draw the row panel through the style, then only the pill.
+    painter->save();
+    QStyleOptionViewItem panel {option};
+    panel.text.clear();
+    panel.features &= ~(QStyleOptionViewItem::HasDisplay | QStyleOptionViewItem::HasDecoration
+        | QStyleOptionViewItem::HasCheckIndicator);
+    const QWidget *widget = option.widget;
+    QStyle *style = widget ? widget->style() : QApplication::style();
+    style->drawPrimitive(QStyle::PE_PanelItemViewItem, &panel, painter, widget);
 
-    const QString status = index.data().toString();
+    const QString status = index.data(Qt::DisplayRole).toString();
     const auto mode = ThemeTokens::currentMode();
     ThemeTokens::Token token = ThemeTokens::Token::Text3;
     if (status == tr("Working"))
         token = ThemeTokens::Token::StDown;
     else if (status == tr("Updating..."))
         token = ThemeTokens::Token::StCheck;
-    else if (status == tr("Not working"))
+    else if ((status == tr("Not working")) || (status == tr("Tracker error"))
+        || (status == tr("Unreachable")))
         token = ThemeTokens::Token::StError;
-    else if (status == tr("Not contacted yet"))
+    else if ((status == tr("Not contacted yet")) || (status == tr("Disabled")))
         token = ThemeTokens::Token::StPaused;
 
-    const QColor ink = ThemeTokens::color(token, mode);
-    const QRect pill {option.rect.left() + 6, option.rect.top() + 7, option.rect.width() - 14, 20};
-    QPainterPath path;
-    path.addRoundedRect(pill, 5, 5);
-    painter->setPen(QPen(ink, 1));
-    painter->setBrush(QColor(ink.red(), ink.green(), ink.blue(), 20));
-    painter->drawPath(path);
+    const bool highlighted = (option.state & (QStyle::State_Selected | QStyle::State_MouseOver));
+    QColor ink = ThemeTokens::color(token, mode);
+    if (highlighted)
+    {
+        // Lift the status hue a little so it stays readable over the
+        // selection/hover wash without losing its colour identity.
+        ink.setRed(qMin(255, ink.red() + 55));
+        ink.setGreen(qMin(255, ink.green() + 55));
+        ink.setBlue(qMin(255, ink.blue() + 55));
+    }
+
     QFont font = option.font;
     font.setPixelSize(11);
     font.setWeight(QFont::DemiBold);
-    painter->setFont(font);
-    painter->setPen(ink);
-    painter->drawText(pill, Qt::AlignCenter, status);
+    const QFontMetrics metrics {font};
+    const int padding = 10;
+    const int pillHeight = 22;
+    const int maxWidth = option.rect.width() - 16;  // 8px on each side
+    const QString text = (maxWidth > (2 * padding))
+        ? metrics.elidedText(status, Qt::ElideRight, maxWidth - 2 * padding)
+        : QString {};
+    const int pillWidth = qMin(maxWidth, metrics.horizontalAdvance(text) + 2 * padding);
+    QRect pill;
+    if (pillWidth > 0)
+    {
+        pill = QRect(option.rect.left() + 8, option.rect.center().y() - pillHeight / 2
+            , pillWidth, pillHeight);
+
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        QPainterPath path;
+        path.addRoundedRect(QRectF(pill), 5, 5);
+        painter->setPen(QPen(ink, 1));
+        painter->setBrush(QColor(ink.red(), ink.green(), ink.blue(), highlighted ? 48 : 20));
+        painter->drawPath(path);
+
+        painter->setPen(ink);
+        painter->setFont(font);
+        painter->drawText(pill, Qt::AlignCenter, text);
+    }
+    painter->restore();
 }
 
 void TrackerListItemDelegate::initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const
