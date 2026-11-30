@@ -14,6 +14,10 @@ A modern BitTorrent client.
 
 ![Torrenter main window in light theme](docs/screenshots/main-light.png)
 
+**Add torrent**
+
+![Torrenter Add torrent dialog](docs/screenshots/add-torrent.png)
+
 ## Features
 
 - Redesigned main window
