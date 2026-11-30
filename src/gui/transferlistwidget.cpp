@@ -108,6 +108,8 @@
 
 namespace
 {
+    constexpr int DEFAULT_COLUMNS_VERSION = 1;
+
     QList<BitTorrent::TorrentID> extractIDs(const QList<BitTorrent::Torrent *> &torrents)
     {
         QList<BitTorrent::TorrentID> torrentIDs;
@@ -215,6 +217,8 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     // QA-v8 item 1: restore AFTER the new header is installed. Restoring into
     // the old header was discarded when setHeader() replaced it above.
     const bool columnLoaded = loadSettings();
+    const int columnsVersion = SettingsStorage::instance()->loadValue(u"TransferList/DefaultColumnsVersion"_s, QVariant {}).toInt();
+    const bool applyDefaultColumns = !columnLoaded || (columnsVersion < DEFAULT_COLUMNS_VERSION);
 
 #ifdef TORRENTER_QA_HOOKS
     // QA-v8 item 3: harness only. Cap the client download rate so qa-dl.bin
@@ -368,14 +372,14 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     connect(m_sortFilterModel, &QAbstractItemModel::layoutChanged, this, refreshEmptyState);
     updateEmptyState();
 
-    // Default hidden columns
-    if (!columnLoaded)
+    // Default visible columns (also used for the one-time migration of
+    // existing installs). TR_SIZE is deliberately hidden: the header shows
+    // TR_TOTAL_SIZE as "Total Size".
+    if (applyDefaultColumns)
     {
-        // Default columns from mockup 01: ONLY Name, Size, Progress, Status,
-        // Seeds, Peers, Down, Up, ETA and Ratio are visible.
         const QList<int> defaultVisibleColumns {
             TransferListModel::TR_NAME,
-            TransferListModel::TR_SIZE,
+            TransferListModel::TR_TOTAL_SIZE,
             TransferListModel::TR_PROGRESS,
             TransferListModel::TR_STATUS,
             TransferListModel::TR_SEEDS,
@@ -388,35 +392,44 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
         for (int i = 0; i < TransferListModel::NB_COLUMNS; ++i)
             setColumnHidden(i, !defaultVisibleColumns.contains(i));
 
-        // Default widths from the design. With the sidebar on screen these
-        // still fit a 1280 px window because Name is the only stretch column.
+        // Put the visible columns in the exact default order; hidden columns
+        // are left after them. sectionMoved is not connected yet, so this
+        // does not write a header state before the migration is complete.
+        for (int visual = 0; visual < defaultVisibleColumns.size(); ++visual)
+        {
+            const int column = defaultVisibleColumns.at(visual);
+            const int current = header()->visualIndex(column);
+            if (current != visual)
+                header()->moveSection(current, visual);
+        }
+
+        // Keep the fixed columns narrow enough that Ratio is not clipped
+        // even in a ~1000 px window; Name is the only stretching column.
         const auto setDefaultWidth = [this](const int column, const int width)
         {
             header()->resizeSection(column, width);
         };
-        setDefaultWidth(TransferListModel::TR_NAME, 220);
-        setDefaultWidth(TransferListModel::TR_SIZE, 84);
-        setDefaultWidth(TransferListModel::TR_PROGRESS, 164);
-        setDefaultWidth(TransferListModel::TR_STATUS, 140);
-        setDefaultWidth(TransferListModel::TR_SEEDS, 84);
-        setDefaultWidth(TransferListModel::TR_PEERS, 72);
-        setDefaultWidth(TransferListModel::TR_DLSPEED, 88);
-        setDefaultWidth(TransferListModel::TR_UPSPEED, 88);
-        setDefaultWidth(TransferListModel::TR_ETA, 72);
-        setDefaultWidth(TransferListModel::TR_RATIO, 100);
-        setColumnHidden(TransferListModel::TR_CATEGORY, true);
-        setColumnHidden(TransferListModel::TR_TAGS, true);
-        setColumnHidden(TransferListModel::TR_AVAILABILITY, true);
+        setDefaultWidth(TransferListModel::TR_NAME, 140);
+        setDefaultWidth(TransferListModel::TR_TOTAL_SIZE, 78);
+        setDefaultWidth(TransferListModel::TR_PROGRESS, 76);
+        setDefaultWidth(TransferListModel::TR_STATUS, 72);
+        setDefaultWidth(TransferListModel::TR_SEEDS, 52);
+        setDefaultWidth(TransferListModel::TR_PEERS, 52);
+        setDefaultWidth(TransferListModel::TR_DLSPEED, 64);
+        setDefaultWidth(TransferListModel::TR_UPSPEED, 48);
+        setDefaultWidth(TransferListModel::TR_ETA, 44);
+        setDefaultWidth(TransferListModel::TR_RATIO, 76);
     }
 
     // Preserve user-saved visibility/order; only enforce defaults on a fresh state.
     header()->setStretchLastSection(false);
-    if (!columnLoaded)
+    if (applyDefaultColumns)
         header()->setSectionResizeMode(TransferListModel::TR_NAME, QHeaderView::Stretch);
 
-    // Ratio needs 100px so the header is not elided next to the column chooser.
-    if (!isColumnHidden(TransferListModel::TR_RATIO) && (columnWidth(TransferListModel::TR_RATIO) < 96))
-        setColumnWidth(TransferListModel::TR_RATIO, 100);
+    // Only repair a zero-width Ratio section; do not override the compact
+    // default (or a user-chosen width) with a wider minimum.
+    if (!isColumnHidden(TransferListModel::TR_RATIO) && (columnWidth(TransferListModel::TR_RATIO) <= 0))
+        setColumnWidth(TransferListModel::TR_RATIO, 76);
 
     //Ensure that at least one column is visible at all times
     bool atLeastOne = false;
@@ -465,6 +478,13 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
     connect(recheckHotkey, &QShortcut::activated, this, &TransferListWidget::recheckSelectedTorrents);
     const auto *forceStartHotkey = new QShortcut((Qt::CTRL | Qt::Key_M), this, nullptr, nullptr, Qt::WidgetShortcut);
     connect(forceStartHotkey, &QShortcut::activated, this, &TransferListWidget::forceStartSelectedTorrents);
+
+    if (applyDefaultColumns)
+    {
+        saveSettings();
+        SettingsStorage::instance()->storeValue(u"TransferList/DefaultColumnsVersion"_s, DEFAULT_COLUMNS_VERSION);
+        SettingsStorage::instance()->save();
+    }
 }
 
 TransferListWidget::~TransferListWidget()
