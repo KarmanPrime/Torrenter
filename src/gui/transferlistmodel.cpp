@@ -32,6 +32,8 @@
 #include <QApplication>
 #include <QDateTime>
 #include <QDebug>
+#include <QFont>
+#include <QFontMetrics>
 
 #include "base/bittorrent/infohash.h"
 #include "base/bittorrent/session.h"
@@ -149,6 +151,22 @@ int TransferListModel::rowCount(const QModelIndex &) const
 int TransferListModel::columnCount(const QModelIndex &) const
 {
     return NB_COLUMNS;
+}
+
+QString TransferListModel::longestStatusText() const
+{
+    QFont font;
+    font.setPixelSize(12);
+    font.setWeight(QFont::Medium);
+    const QFontMetrics metrics {font};
+
+    QString longest;
+    for (const QString &text : m_statusStrings)
+    {
+        if (metrics.horizontalAdvance(text) > metrics.horizontalAdvance(longest))
+            longest = text;
+    }
+    return longest;
 }
 
 QVariant TransferListModel::headerData(const int section, const Qt::Orientation orientation, const int role) const

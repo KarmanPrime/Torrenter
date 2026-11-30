@@ -45,6 +45,8 @@
 #include <QDebug>
 #include <QDragLeaveEvent>
 #include <QFileDialog>
+#include <QFont>
+#include <QFontMetrics>
 #include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QList>
@@ -108,7 +110,7 @@
 
 namespace
 {
-    constexpr int DEFAULT_COLUMNS_VERSION = 1;
+    constexpr int DEFAULT_COLUMNS_VERSION = 2;
 
     QList<BitTorrent::TorrentID> extractIDs(const QList<BitTorrent::Torrent *> &torrents)
     {
@@ -403,21 +405,36 @@ TransferListWidget::TransferListWidget(IGUIApplication *app, QWidget *parent)
                 header()->moveSection(current, visual);
         }
 
-        // Keep the fixed columns narrow enough that Ratio is not clipped
-        // even in a ~1000 px window; Name is the only stretching column.
+        // Size the data columns from the same 12px/Medium font the delegate
+        // uses, so values and status labels are not clipped. Name remains the
+        // only stretching column; the other columns keep their default widths.
+        QFont cellFont {font()};
+        cellFont.setPixelSize(12);
+        cellFont.setWeight(QFont::Medium);
+        const QFontMetrics metrics {cellFont};
+
         const auto setDefaultWidth = [this](const int column, const int width)
         {
             header()->resizeSection(column, width);
         };
+        // 16px left + 12px right cell padding; values are right-aligned and
+        // elide from the left only when the user shrinks the column.
+        const auto valueWidth = [&metrics](const QString &sample)
+        {
+            return metrics.horizontalAdvance(sample) + 30;
+        };
+
         setDefaultWidth(TransferListModel::TR_NAME, 140);
-        setDefaultWidth(TransferListModel::TR_TOTAL_SIZE, 78);
+        setDefaultWidth(TransferListModel::TR_TOTAL_SIZE, valueWidth(u"999.9 MiB"_s));
         setDefaultWidth(TransferListModel::TR_PROGRESS, 76);
-        setDefaultWidth(TransferListModel::TR_STATUS, 72);
-        setDefaultWidth(TransferListModel::TR_SEEDS, 52);
-        setDefaultWidth(TransferListModel::TR_PEERS, 52);
-        setDefaultWidth(TransferListModel::TR_DLSPEED, 64);
-        setDefaultWidth(TransferListModel::TR_UPSPEED, 48);
-        setDefaultWidth(TransferListModel::TR_ETA, 44);
+        // Status pill: 22px text inset + 8px right inset + 16/12px padding.
+        setDefaultWidth(TransferListModel::TR_STATUS
+            , metrics.horizontalAdvance(m_listModel->longestStatusText()) + 62);
+        setDefaultWidth(TransferListModel::TR_SEEDS, valueWidth(u"999 (9999)"_s));
+        setDefaultWidth(TransferListModel::TR_PEERS, valueWidth(u"999 (9999)"_s));
+        setDefaultWidth(TransferListModel::TR_DLSPEED, valueWidth(u"999.9 MiB/s"_s));
+        setDefaultWidth(TransferListModel::TR_UPSPEED, valueWidth(u"999.9 MiB/s"_s));
+        setDefaultWidth(TransferListModel::TR_ETA, valueWidth(u"999d 23h"_s));
         setDefaultWidth(TransferListModel::TR_RATIO, 76);
     }
 

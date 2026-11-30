@@ -137,7 +137,11 @@ void ProgressBarPainter::paint(QPainter *painter, const QStyleOptionViewItem &op
 
     const QRect cell = option.rect;
     const int textWidth = QFontMetrics(option.font).horizontalAdvance(text);
-    const int barWidth = std::max(24, cell.width() - textWidth - 10);
+    // Reserve the text first so the bar is always drawn *beside* it. The old
+    // minimum bar width (24px) could overlap the percentage in narrow cells.
+    constexpr int gap = 8;
+    const QRect textRect(cell.right() - textWidth, cell.top(), textWidth, cell.height());
+    const int barWidth = qMax(0, textRect.left() - gap - cell.left());
     const QRect track(cell.left(), cell.center().y() - 2, barWidth, 4);
     const qreal displayed = lerped(key, std::clamp(progress, 0, 100));
     const QRect fillRect(track.left(), track.top(), qRound(track.width() * displayed / 100.0), track.height());
@@ -145,8 +149,11 @@ void ProgressBarPainter::paint(QPainter *painter, const QStyleOptionViewItem &op
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing);
     painter->setPen(Qt::NoPen);
-    painter->setBrush(trackColor);
-    painter->drawRoundedRect(track, 2, 2);
+    if (track.width() > 0)
+    {
+        painter->setBrush(trackColor);
+        painter->drawRoundedRect(track, 2, 2);
+    }
     if (fillRect.width() > 0)
     {
         painter->setBrush(fillColor);
@@ -169,9 +176,10 @@ void ProgressBarPainter::paint(QPainter *painter, const QStyleOptionViewItem &op
             painter->restore();
         }
     }
+    // Single text draw; the bar never covers it because its rect stops at
+    // textRect.left() - gap.
     painter->setPen(textColor);
-    painter->drawText(QRect(cell.right() - textWidth, cell.top(), textWidth, cell.height())
-                      , Qt::AlignRight | Qt::AlignVCenter, text);
+    painter->drawText(textRect, Qt::AlignRight | Qt::AlignVCenter, text);
     painter->restore();
 }
 

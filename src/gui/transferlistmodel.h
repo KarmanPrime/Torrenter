@@ -113,6 +113,10 @@ public:
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
     Qt::ItemFlags flags(const QModelIndex &index) const override;
 
+    // Widest translated status label, used to size the Status column so the
+    // pill is never clipped.
+    QString longestStatusText() const;
+
     BitTorrent::Torrent *torrentHandle(const QModelIndex &index) const;
 
 private slots:

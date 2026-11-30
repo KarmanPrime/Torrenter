@@ -320,11 +320,20 @@ void TransferListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
         QFont font = option.font;
         font.setPixelSize(12);
         font.setWeight(QFont::Medium);
+        const QFontMetrics metrics {font};
+
+        const QRect textRect = option.rect.adjusted(16, 0, -12, 0);
+        // The default width fits the whole value. If the user shrinks the
+        // column, keep the significant digits and the unit by eliding on the
+        // left for right-aligned cells.
+        const Qt::TextElideMode elideMode = ((align & Qt::AlignRight) != 0)
+            ? Qt::ElideLeft : Qt::ElideRight;
+        const QString shown = metrics.elidedText(text, elideMode, textRect.width());
 
         painter->save();
         painter->setFont(font);
         painter->setPen(ThemeTokens::color(token, mode));
-        painter->drawText(option.rect.adjusted(16, 0, -12, 0), align, text);
+        painter->drawText(textRect, align, shown);
         painter->restore();
         return;
     }
@@ -379,13 +388,22 @@ void TransferListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
                 break;
             }
 
-            const QRect pill = padded.rect.adjusted(0, 6, 0, -6);
-            QColor fill {stateColor};
-            fill.setAlphaF(0.12);
-
             QFont font = option.font;
             font.setPixelSize(12);
             font.setWeight(QFont::Medium);
+            const QFontMetrics metrics {font};
+            const QString stateText = index.data().toString();
+
+            // Fit the pill to its label instead of stretching it across the
+            // column. The default column width fits the longest label, so no
+            // ellipsis is needed; elide only when the user shrinks the column.
+            constexpr int pillPadding = 30;  // 22px text inset + 8px right inset
+            const int pillWidth = qMax(0, qMin(padded.rect.width()
+                , metrics.horizontalAdvance(stateText) + pillPadding));
+            const QRect pill {padded.rect.left(), padded.rect.top() + 6
+                , pillWidth, padded.rect.height() - 12};
+            QColor fill {stateColor};
+            fill.setAlphaF(0.12);
 
             painter->save();
             painter->setRenderHint(QPainter::Antialiasing);
@@ -396,8 +414,10 @@ void TransferListDelegate::paint(QPainter *painter, const QStyleOptionViewItem &
             painter->drawEllipse(QRectF(pill.left() + 8, pill.center().y() - 3, 6, 6));
             painter->setPen(stateColor);
             painter->setFont(font);
+            const QString shown = metrics.elidedText(stateText, Qt::ElideRight
+                , qMax(0, pillWidth - pillPadding));
             painter->drawText(pill.adjusted(22, 0, -8, 0)
-                              , Qt::AlignLeft | Qt::AlignVCenter, index.data().toString());
+                              , Qt::AlignLeft | Qt::AlignVCenter, shown);
             painter->restore();
         }
         break;
