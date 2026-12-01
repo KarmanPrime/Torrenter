@@ -76,12 +76,6 @@ AboutDialog::AboutDialog(QWidget *parent)
 
     m_ui->labelMascot->setPixmap(UIThemeManager::instance()->getScaledPixmap(u"qbittorrent-tray"_s, 128));
 
-    // Thanks
-    if (const auto readResult = Utils::IO::readFile(Path(u":/thanks.html"_s), -1, QIODevice::Text))
-    {
-        m_ui->textBrowserThanks->setHtml(QString::fromUtf8(readResult.value()));
-    }
-
     // Translation
     if (const auto readResult = Utils::IO::readFile(Path(u":/translators.html"_s), -1, QIODevice::Text))
     {

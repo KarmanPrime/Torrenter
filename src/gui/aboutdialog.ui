@@ -242,32 +242,6 @@
        </item>
       </layout>
      </widget>
-     <widget class="QWidget" name="thanksTab">
-      <attribute name="title">
-       <string>Special Thanks</string>
-      </attribute>
-      <layout class="QVBoxLayout" name="thanksTabLayout">
-       <property name="leftMargin">
-        <number>0</number>
-       </property>
-       <property name="topMargin">
-        <number>0</number>
-       </property>
-       <property name="rightMargin">
-        <number>0</number>
-       </property>
-       <property name="bottomMargin">
-        <number>0</number>
-       </property>
-       <item>
-        <widget class="QTextBrowser" name="textBrowserThanks">
-         <property name="openExternalLinks">
-          <bool>true</bool>
-         </property>
-        </widget>
-       </item>
-      </layout>
-     </widget>
      <widget class="QWidget" name="translationTab">
       <attribute name="title">
        <string>Translators</string>
