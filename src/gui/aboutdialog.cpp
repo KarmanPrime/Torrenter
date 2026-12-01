@@ -74,7 +74,7 @@ AboutDialog::AboutDialog(QWidget *parent)
             , tr("Based on qBittorrent %1").arg(QStringLiteral(QBT_VERSION_2)));
     m_ui->labelAbout->setText(aboutText);
 
-    m_ui->labelMascot->setPixmap(Utils::Gui::scaledPixmap(Path(u":/icons/mascot.png"_s)));
+    m_ui->labelMascot->setPixmap(UIThemeManager::instance()->getScaledPixmap(u"qbittorrent-tray"_s, 128));
 
     // Thanks
     if (const auto readResult = Utils::IO::readFile(Path(u":/thanks.html"_s), -1, QIODevice::Text))
