@@ -361,9 +361,20 @@ QDialog#StatsDialog QGroupBox[statsCard="true"] QLabel#statsValue {
 QDialog#StatsDialog QFrame#statsHairline { background: ${lineSubtle}; border: none; }
 
 /* Post-review: ghost buttons must never inherit the generic :default mint fill. */
-QDialog#DeletionConfirmationDialog QPushButton[variant="ghost"],
 QDialog#StatsDialog QPushButton[variant="ghost"] {
   background: transparent; border: none; color: ${text2}; }
+
+/* Secondary Cancel on the remove-torrent dialog: filled pill, no square focus outline. */
+QDialog#DeletionConfirmationDialog QPushButton:focus { outline: none; }
+QDialog#DeletionConfirmationDialog QPushButton[variant="ghost"],
+QDialog#DeletionConfirmationDialog QPushButton[variant="ghost"]:default {
+  background: ${raised}; color: ${text1}; border: 1px solid ${line}; border-radius: 8px; outline: none; }
+QDialog#DeletionConfirmationDialog QPushButton[variant="ghost"]:hover {
+  background: ${hover}; border-color: ${lineStrong}; }
+QDialog#DeletionConfirmationDialog QPushButton[variant="ghost"]:pressed {
+  background: ${pressed}; }
+QDialog#DeletionConfirmationDialog QPushButton[variant="ghost"]:focus {
+  background: ${raised}; color: ${text1}; border: 1px solid ${accent}; border-radius: 8px; outline: none; }
 
 /* Phase C: Details panel (HANDOFF 5.2 / 02-details-general) */
 PropertiesWidget { background: ${surface}; }
