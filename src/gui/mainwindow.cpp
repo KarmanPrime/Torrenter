@@ -1682,7 +1682,7 @@ void MainWindow::positionCompactDrawer()
     if (!m_compactDrawer || !m_tabs || !m_splitter)
         return;
     const QPoint origin = m_splitter->mapTo(m_tabs.data(), QPoint(0, 0));
-    m_compactDrawer->setGeometry(origin.x(), origin.y(), 220, m_splitter->height());
+    m_compactDrawer->setGeometry(origin.x(), origin.y(), 200, m_splitter->height());
     m_compactDrawer->raise();
 }
 

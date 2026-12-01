@@ -1698,7 +1698,7 @@ void Preferences::setFiltersSidebarVisible(const bool value)
 
 int Preferences::getFiltersSidebarWidth() const
 {
-    return std::max(value(u"GUI/MainWindow/FiltersSidebarWidth"_s, 220), 220);
+    return std::max(value(u"GUI/MainWindow/FiltersSidebarWidth"_s, 200), 200);
 }
 
 void Preferences::setFiltersSidebarWidth(const int value)
