@@ -232,7 +232,7 @@ OptionsDialog::OptionsDialog(IGUIApplication *app, QWidget *parent)
     navLayout->addWidget(navHeading);
     navLayout->addWidget(navSearch);
     navLayout->addWidget(m_ui->tabSelection, 1);
-    auto *versionLabel = new QLabel(QStringLiteral("Torrenter " QBT_VERSION_2), navPane);
+    auto *versionLabel = new QLabel(QStringLiteral("Torrenter " TORRENTER_VERSION), navPane);
     versionLabel->setObjectName(QStringLiteral("settingsVersion"));
     navLayout->addWidget(versionLabel);
     m_ui->hsplitter->insertWidget(0, navPane);

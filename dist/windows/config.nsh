@@ -14,12 +14,12 @@
 ; 4.5.1.3 -> good
 ; 4.5.1.3.2 -> bad
 ; 4.5.0beta -> bad
-!define /ifndef QBT_VERSION "5.4.0"
+!define /ifndef TORRENTER_VERSION "0.1.0"
 
 ; Option that controls the installer's window name
 ; If set, its value will be used like this:
 ; "Torrenter ${QBT_INSTALLER_FILENAME}"
-; If not set, the window name will be auto composed from QBT_VERSION
+; If not set, the window name will be auto composed from TORRENTER_VERSION
 ; If you set this define then you MUST set QBT_INSTALLER_FILENAME too. Otherwise it will be ignored.
 ; This define is meant to ease automation from scripts/commandline
 ;!define QBT_INSTALLER_WINDOWNAME
@@ -27,7 +27,7 @@
 ; Option that controls the installer's window name
 ; If set, its value will be used like this:
 ; "torrenter_${QBT_INSTALLER_FILENAME}_setup.exe"
-; If not set, the installer filename will be auto composed from QBT_VERSION
+; If not set, the installer filename will be auto composed from TORRENTER_VERSION
 ; If you set this define then you MUST set QBT_INSTALLER_WINDOWNAME too. Otherwise it will be ignored.
 ; This define is meant to ease automation from scripts/commandline
 ;!define QBT_INSTALLER_FILENAME
@@ -51,10 +51,10 @@
 
 !ifndef QBT_INSTALLER_WINDOWNAME | QBT_INSTALLER_FILENAME
     ; The name of the installer
-    !define QBT_INSTALLER_WINDOWNAME "${QBT_VERSION} ${QBT_CPU_ARCH}"
+    !define QBT_INSTALLER_WINDOWNAME "${TORRENTER_VERSION} ${QBT_CPU_ARCH}"
 
     ; The file to write
-    !define QBT_INSTALLER_FILENAME "${QBT_VERSION}_${QBT_CPU_ARCH}"
+    !define QBT_INSTALLER_FILENAME "${TORRENTER_VERSION}_${QBT_CPU_ARCH}"
 !endif
 
 !define /ifndef QBT_DIST_DIR "torrenter"
@@ -101,11 +101,11 @@ VIAddVersionKey "ProductName" "Torrenter"
 VIAddVersionKey "CompanyName" "KarmanPrime"
 VIAddVersionKey "LegalCopyright" "Copyright ©2006-2026 The qBittorrent project; Torrenter modifications 2026 KarmanPrime"
 VIAddVersionKey "FileDescription" "Torrenter - A BitTorrent Client"
-VIAddVersionKey "FileVersion" "${QBT_VERSION}"
+VIAddVersionKey "FileVersion" "${TORRENTER_VERSION}"
 
 ; VIProductVersion needs a 4 part version.
-; If QBT_VERSION contains less than 4 parts then VersionCompleteXXXX, will extend it with zeroes.
-${VersionCompleteXXXX} ${QBT_VERSION} VERSION_4_PART
+; If TORRENTER_VERSION contains less than 4 parts then VersionCompleteXXXX, will extend it with zeroes.
+${VersionCompleteXXXX} ${TORRENTER_VERSION} VERSION_4_PART
 VIProductVersion "${VERSION_4_PART}"
 
 ; The default installation directory.

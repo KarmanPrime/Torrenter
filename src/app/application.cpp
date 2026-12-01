@@ -365,7 +365,7 @@ Application::Application(int &argc, char **argv)
 #endif
 
     LogMsg(tr("Torrenter %1 started. Process ID: %2", "Torrenter v3.2.0alpha started")
-        .arg(QStringLiteral(QBT_VERSION), QString::number(QCoreApplication::applicationPid())));
+        .arg(QStringLiteral(TORRENTER_VERSION_STRING), QString::number(QCoreApplication::applicationPid())));
     if (portableModeEnabled)
     {
         LogMsg(tr("Running in portable mode. Auto detected profile folder at: %1").arg(profileDir.toString()));

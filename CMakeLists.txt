@@ -6,6 +6,18 @@ project(qBittorrent
     LANGUAGES CXX
 )
 
+# Torrenter's own version, independent of the qBittorrent base version.
+# Single source of truth for the TORRENTER_* constants in src/base/version.h.in.
+set(TORRENTER_VERSION 0.1.0)
+if (TORRENTER_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)(.*)$")
+    set(TORRENTER_VERSION_MAJOR "${CMAKE_MATCH_1}")
+    set(TORRENTER_VERSION_MINOR "${CMAKE_MATCH_2}")
+    set(TORRENTER_VERSION_BUGFIX "${CMAKE_MATCH_3}")
+    set(TORRENTER_VERSION_STATUS "${CMAKE_MATCH_4}")
+else()
+    message(FATAL_ERROR "Invalid TORRENTER_VERSION: '${TORRENTER_VERSION}'. Expected MAJOR.MINOR.BUGFIX[status].")
+endif()
+
 # version requirements - older versions may work, but you are on your own
 set(minBoostVersion 1.76)
 set(minQt6Version 6.6.0)

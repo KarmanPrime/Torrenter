@@ -62,7 +62,7 @@ void StacktraceDialog::setText(const QString &signalName, const QString &stacktr
         "</p></font>"
         "<br/><hr><br/>"
         "<p align=center><font size=4>"
-        "Torrenter version: " QBT_VERSION " (%1-bit)<br/>"
+        "Torrenter version: " TORRENTER_VERSION_STRING " (%1-bit)<br/>"
         "Libtorrent version: %2<br/>"
         "Qt version: %3<br/>"
         "Boost version: %4<br/>"

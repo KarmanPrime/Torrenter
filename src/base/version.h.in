@@ -45,3 +45,14 @@
 
 #define QBT_VERSION "v" PROJECT_VERSION
 #define QBT_VERSION_2 PROJECT_VERSION
+
+// Torrenter's own version. It is deliberately independent of the qBittorrent
+// base version above, which must stay unchanged for internal compatibility.
+// These values are configured from TORRENTER_VERSION in the top-level CMakeLists.txt.
+#define TORRENTER_VERSION_MAJOR @TORRENTER_VERSION_MAJOR@
+#define TORRENTER_VERSION_MINOR @TORRENTER_VERSION_MINOR@
+#define TORRENTER_VERSION_BUGFIX @TORRENTER_VERSION_BUGFIX@
+#define TORRENTER_VERSION_STATUS "@TORRENTER_VERSION_STATUS@"  // Should be empty for release versions!
+
+#define TORRENTER_VERSION "@TORRENTER_VERSION@"
+#define TORRENTER_VERSION_STRING "v" TORRENTER_VERSION

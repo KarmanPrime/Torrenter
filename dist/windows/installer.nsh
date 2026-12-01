@@ -56,7 +56,7 @@ Section $(inst_qbt_req) ;"Torrenter (required)"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Torrenter" "DisplayIcon" '"$INSTDIR\torrenter.exe",0'
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Torrenter" "Publisher" "KarmanPrime"
     WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Torrenter" "URLInfoAbout" "https://github.com/karmanprime/Torrenter"
-    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Torrenter" "DisplayVersion" "${QBT_VERSION}"
+    WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Torrenter" "DisplayVersion" "${TORRENTER_VERSION}"
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Torrenter" "NoModify" 1
     WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\Torrenter" "NoRepair" 1
     WriteUninstaller "uninst.exe"

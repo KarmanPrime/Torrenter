@@ -137,19 +137,17 @@ namespace
 #endif
     }
 
-#if !defined(Q_OS_WIN) || defined(DISABLE_GUI)
     void displayVersion()
     {
-        printf("%s %s\n", qUtf8Printable(qApp->applicationName()), QBT_VERSION);
+        printf("%s %s\n", qUtf8Printable(qApp->applicationName()), TORRENTER_VERSION);
     }
-#endif
 
 #ifndef DISABLE_GUI
     void showSplashScreen()
     {
         QPixmap splashImg(u":/icons/splash.png"_s);
         QPainter painter(&splashImg);
-        const auto version = QStringLiteral(QBT_VERSION);
+        const auto version = QStringLiteral(TORRENTER_VERSION_STRING);
         painter.setPen(QPen(Qt::white));
         painter.setFont(QFont(u"Arial"_s, 22, QFont::Black));
         painter.drawText(224 - painter.fontMetrics().horizontalAdvance(version), 270, version);
@@ -257,13 +255,11 @@ int main(int argc, char *argv[])
             displayUsage(QString::fromLocal8Bit(argv[0]));
             return EXIT_SUCCESS;
         }
-#if !defined(Q_OS_WIN) || defined(DISABLE_GUI)
         if (params.showVersion)
         {
             displayVersion();
             return EXIT_SUCCESS;
         }
-#endif
 
         if (!params.unknownParameter.isEmpty())
         {

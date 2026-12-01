@@ -1063,7 +1063,7 @@ void MainWindow::setTitleSuffix(const QString &suffix)
 {
     const auto emDash = QChar(0x2014);
     const QString separator = u' ' + emDash + u' ';
-    m_windowTitle = QStringLiteral("Torrenter " QBT_VERSION)
+    m_windowTitle = QStringLiteral("Torrenter " TORRENTER_VERSION_STRING)
         + (!suffix.isEmpty() ? (separator + suffix) : QString());
 
     refreshWindowTitle();

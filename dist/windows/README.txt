@@ -19,7 +19,7 @@ PACKAGERS:
 You will need NSIS 3 to make the installer. UPX is an optional requirement.
 
 1. Open the config.nsi file in an editor and change line that contains
-   "!define QBT_VERSION "3.0.3"" to the version of qbittorrent you just built.
+   "!define TORRENTER_VERSION "0.1.0"" to the version of Torrenter you just built.
 2. config.nsi contains some other defines that control the installer output. Read the comments in that file.
 3. Extract "NSISPlugins.zip" next to "qbittorrent.nsi" script or into your
    NSIS's unicode Plugin directory (usually "C:\Program Files\NSIS\Plugins\x86-unicode").

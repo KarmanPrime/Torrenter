@@ -97,7 +97,7 @@ namespace
     {
         const char msg[] = "\n\n*************************************************************\n"
             "Please file a bug report at https://bug.qbittorrent.org and provide the following information:\n\n"
-            "qBittorrent version: " QBT_VERSION "\n\n"
+            "Torrenter version: " TORRENTER_VERSION_STRING "\n\n"
             "Caught signal: ";
         const char *sigName = sysSigName[signum];
         const std::string stacktrace = getStacktrace();
