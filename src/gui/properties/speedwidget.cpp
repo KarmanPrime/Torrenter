@@ -270,6 +270,8 @@ SpeedWidget::SpeedWidget(PropertiesWidget *parent)
     m_statsColumn = new QFrame(this);
     m_statsColumn->setObjectName(u"speedStatsColumn"_s);
     m_statsColumn->setFixedWidth(300);
+    // Hidden until the panel is wide enough; a visible 300px column would inflate minimumSizeHint and crush the sidebar.
+    m_statsColumn->hide();
     auto *statsLayout = new QVBoxLayout(m_statsColumn);
     statsLayout->setContentsMargins(0, 0, 0, 0);
     statsLayout->setSpacing(12);

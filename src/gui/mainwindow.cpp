@@ -2095,7 +2095,7 @@ void MainWindow::showFiltersSidebar(const bool show)
         m_transferListFiltersWidget = new TransferListFiltersWidget(m_splitter, m_transferListWidget, isDownloadTrackerFavicon());
         m_splitter->insertWidget(0, m_transferListFiltersWidget);
         m_sidebarSplitterIndex = 0;
-        m_splitter->setCollapsible(0, true);
+        m_splitter->setCollapsible(0, false);
         // From https://doc.qt.io/qt-5/qsplitter.html#setSizes:
         // Instead, any additional/missing space is distributed amongst the widgets
         // according to the relative weight of the sizes.

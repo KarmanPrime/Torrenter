@@ -54,6 +54,7 @@ TransferListFiltersWidget::TransferListFiltersWidget(QWidget *parent, TransferLi
     , m_transferList {transferList}
 {
     setBackgroundRole(QPalette::Base);
+    setMinimumWidth(220);
 
     Preferences *const pref = Preferences::instance();
 
