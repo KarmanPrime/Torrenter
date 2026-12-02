@@ -263,7 +263,16 @@ AddNewTorrentDialog::AddNewTorrentDialog(const BitTorrent::TorrentDescriptor &to
     if (QPushButton *ok = m_ui->buttonBox->button(QDialogButtonBox::Ok))
         setVariant(ok, QStringLiteral("primary"));
     if (QPushButton *cancel = m_ui->buttonBox->button(QDialogButtonBox::Cancel))
+    {
+        cancel->setObjectName(QStringLiteral("addCancelButton"));
         setVariant(cancel, QStringLiteral("ghost"));
+        if (qEnvironmentVariableIsSet("TORRENTER_QA_CANCEL_HOVER"))
+        {
+            cancel->setProperty("qaHover", QStringLiteral("true"));
+            cancel->style()->unpolish(cancel);
+            cancel->style()->polish(cancel);
+        }
+    }
     setVariant(m_ui->buttonSave, QStringLiteral("ghost"));
     setVariant(m_ui->buttonSelectAll, QStringLiteral("ghost"));
     setVariant(m_ui->buttonSelectNone, QStringLiteral("ghost"));

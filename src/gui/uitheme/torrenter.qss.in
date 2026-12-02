@@ -259,6 +259,17 @@ QDialog#OptionsDialog QPushButton[variant="primary"] { background: ${accent}; co
 QDialog#AddNewTorrentDialog QPushButton[variant="primary"]:hover, QDialog#DownloadFromURLDialog QPushButton[variant="primary"]:hover,
 QDialog#OptionsDialog QPushButton[variant="primary"]:hover { background: ${accentHover}; }
 
+/* Add-torrent Cancel only: reserve 1px so a navy hover outline does not shift the button. */
+QDialog#AddNewTorrentDialog QPushButton#addCancelButton,
+QDialog#AddNewTorrentDialog QPushButton#addCancelButton:default,
+QDialog#AddNewTorrentDialog QPushButton#addCancelButton:focus {
+  background: transparent; color: ${text2}; border: 1px solid transparent; border-radius: 8px; }
+QDialog#AddNewTorrentDialog QPushButton#addCancelButton:hover,
+QDialog#AddNewTorrentDialog QPushButton#addCancelButton:hover:default,
+QDialog#AddNewTorrentDialog QPushButton#addCancelButton:hover:focus,
+QDialog#AddNewTorrentDialog QPushButton#addCancelButton[qaHover="true"] {
+  background: transparent; border: 1px solid #2B4C9F; border-radius: 8px; }
+
 QDialog#DownloadFromURLDialog { background: ${overlay}; border: 1px solid ${line}; border-radius: 14px; }
 QDialog#DownloadFromURLDialog QFrame#linksHeader { background: transparent; border: none; }
 QDialog#DownloadFromURLDialog QLabel#linksHeaderTile { background: ${accentSoft}; color: ${accentText}; border-radius: 9px;
