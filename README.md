@@ -1,5 +1,11 @@
 # Torrenter
 
+## Download Torrenter for Windows
+
+[Click this link to download](https://github.com/KarmanPrime/Torrenter/releases/latest/download/Torrenter-Setup.exe)
+
+Double-click the downloaded file to install. If Windows shows "Windows protected your PC", click More info, then Run anyway.
+
 <img src="docs/branding/torrenter-icon.svg" width="96" height="96" alt="Torrenter logo">
 
 A modern BitTorrent client.
