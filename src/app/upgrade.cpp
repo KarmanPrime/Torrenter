@@ -48,7 +48,7 @@ using namespace Qt::Literals::StringLiterals;
 
 namespace
 {
-    const int MIGRATION_VERSION = 12;
+    const int MIGRATION_VERSION = 13;
     const QString MIGRATION_VERSION_KEY = u"Meta/MigrationVersion"_s;
 
     void exportWebUIHttpsFiles()
@@ -697,6 +697,13 @@ bool upgrade()
 
         if (version < 12)
             migrateSearchSettingKeys();
+
+        if (version < 13)
+        {
+            // Torrenter: clicking X now fully exits by default. Turn close-to-tray off once for
+            // existing users; the Options checkbox can turn it back on later.
+            SettingsStorage::instance()->storeValue(u"Preferences/General/CloseToTray"_s, false);
+        }
 
         version = MIGRATION_VERSION;
     }

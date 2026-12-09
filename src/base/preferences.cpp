@@ -283,7 +283,7 @@ void Preferences::setMinimizeToTrayNotified(const bool b)
 
 bool Preferences::closeToTray() const
 {
-    return value(u"Preferences/General/CloseToTray"_s, true);
+    return value(u"Preferences/General/CloseToTray"_s, false);
 }
 
 void Preferences::setCloseToTray(const bool b)
