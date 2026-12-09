@@ -51,6 +51,8 @@ namespace Utils::OS
 #ifdef Q_OS_WIN
     Path windowsSystemPath();
 
+    void registerWindowsFileAssociations();
+
     template <typename T>
     T loadWinAPI(const QString &source, const char *funcName)
     {

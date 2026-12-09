@@ -52,6 +52,7 @@
 
 #ifdef Q_OS_WIN
 #include <QCoreApplication>
+#include <QDir>
 #endif // Q_OS_WIN
 
 #include "base/global.h"
@@ -332,3 +333,65 @@ bool Utils::OS::applyMarkOfTheWeb(const Path &file, const QString &url)
 #endif
 }
 #endif // Q_OS_MACOS || Q_OS_WIN
+
+#ifdef Q_OS_WIN
+namespace
+{
+    bool setRegistryString(const wchar_t *subkey, const wchar_t *valueName, const QString &data)
+    {
+        HKEY key = nullptr;
+        if (::RegCreateKeyExW(HKEY_CURRENT_USER, subkey, 0, nullptr, REG_OPTION_NON_VOLATILE
+                , KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS)
+        {
+            return false;
+        }
+
+        const std::wstring value = data.toStdWString();
+        const LSTATUS result = ::RegSetValueExW(key, valueName, 0, REG_SZ
+            , reinterpret_cast<const BYTE *>(value.c_str())
+            , static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t)));
+        ::RegCloseKey(key);
+        return (result == ERROR_SUCCESS);
+    }
+}
+
+// Registers the Torrenter ProgIDs, Capabilities and "Open with" entry for the current user,
+// pointing at this executable. Same layout as packaging/windows/torrenter.iss.
+// Does not touch UserChoice: on Windows 10/11 only the user can pick the default app.
+void Utils::OS::registerWindowsFileAssociations()
+{
+    const QString exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+    const QString quotedExe = u"\""_s + exe + u"\""_s;
+    const QString icon = quotedExe + u",0"_s;
+    const QString command = quotedExe + u" \"%1\""_s;
+
+    setRegistryString(L"Software\\Classes\\Torrenter.Url.Magnet", nullptr, u"Magnet URI"_s);
+    setRegistryString(L"Software\\Classes\\Torrenter.Url.Magnet", L"URL Protocol", QString());
+    setRegistryString(L"Software\\Classes\\Torrenter.Url.Magnet\\DefaultIcon", nullptr, icon);
+    setRegistryString(L"Software\\Classes\\Torrenter.Url.Magnet\\shell\\open\\command", nullptr, command);
+
+    setRegistryString(L"Software\\Classes\\Torrenter.File.Torrent", nullptr, u"Torrent File"_s);
+    setRegistryString(L"Software\\Classes\\Torrenter.File.Torrent\\DefaultIcon", nullptr, icon);
+    setRegistryString(L"Software\\Classes\\Torrenter.File.Torrent\\shell\\open\\command", nullptr, command);
+
+    {
+        HKEY key = nullptr;
+        if (::RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\.torrent\\OpenWithProgids", 0, nullptr
+                , REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, nullptr, &key, nullptr) == ERROR_SUCCESS)
+        {
+            ::RegSetValueExW(key, L"Torrenter.File.Torrent", 0, REG_NONE, nullptr, 0);
+            ::RegCloseKey(key);
+        }
+    }
+
+    setRegistryString(L"Software\\Torrenter\\Capabilities", L"ApplicationName", u"Torrenter"_s);
+    setRegistryString(L"Software\\Torrenter\\Capabilities", L"ApplicationDescription", u"Torrenter BitTorrent client"_s);
+    setRegistryString(L"Software\\Torrenter\\Capabilities\\FileAssociations", L".torrent", u"Torrenter.File.Torrent"_s);
+    setRegistryString(L"Software\\Torrenter\\Capabilities\\UrlAssociations", L"magnet", u"Torrenter.Url.Magnet"_s);
+    setRegistryString(L"Software\\RegisteredApplications", L"Torrenter", u"Software\\Torrenter\\Capabilities"_s);
+
+    using SHChangeNotifyPtr = void (WINAPI *)(LONG, UINT, LPCVOID, LPCVOID);
+    if (const auto notify = Utils::OS::loadWinAPI<SHChangeNotifyPtr>(u"shell32.dll"_s, "SHChangeNotify"))
+        notify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
+}
+#endif // Q_OS_WIN

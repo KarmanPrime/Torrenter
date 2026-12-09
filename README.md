@@ -10,6 +10,16 @@ Double-click the downloaded file to install. If Windows shows "Windows protected
 
 A modern BitTorrent client.
 
+## Set Torrenter as the default
+
+The installer registers Torrenter for magnet links and .torrent files, but Windows lets only you choose the default app. To make Torrenter the default:
+
+1. Open **Settings > Apps > Default apps**.
+2. Find **Torrenter** in the list (or search for `.torrent` or `magnet`).
+3. Set **.torrent** and **MAGNET** to Torrenter.
+
+You can also open that page from Torrenter: **Options > Behavior > File association > Open Windows Default Apps settings page**.
+
 ## Screenshots
 
 **Dark**

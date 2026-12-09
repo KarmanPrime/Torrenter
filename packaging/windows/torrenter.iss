@@ -64,24 +64,34 @@ Name: "{group}\Torrenter"; Filename: "{app}\torrenter.exe"; WorkingDir: "{app}"
 Name: "{autodesktop}\Torrenter"; Filename: "{app}\torrenter.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Registry]
+; Install location bookkeeping (unchanged).
 Root: HKA; Subkey: "Software\KarmanPrime\Torrenter"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\KarmanPrime\Torrenter"; ValueType: string; ValueName: "InstallLocation"; ValueData: "{app}"
-Root: HKA; Subkey: "Software\KarmanPrime\Torrenter\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Torrenter"; Tasks: associate
-Root: HKA; Subkey: "Software\KarmanPrime\Torrenter\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Torrenter BitTorrent client"; Tasks: associate
-Root: HKA; Subkey: "Software\KarmanPrime\Torrenter\Capabilities\FileAssociations"; ValueType: string; ValueName: ".torrent"; ValueData: "Torrenter.File.Torrent"; Tasks: associate
-Root: HKA; Subkey: "Software\KarmanPrime\Torrenter\Capabilities\UrlAssociations"; ValueType: string; ValueName: "magnet"; ValueData: "Torrenter.Url.Magnet"; Tasks: associate
-Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Torrenter"; ValueData: "Software\KarmanPrime\Torrenter\Capabilities"; Tasks: associate; Flags: uninsdeletevalue
 
-Root: HKA; Subkey: "Software\Classes\Torrenter.File.Torrent"; ValueType: string; ValueData: "BitTorrent File"; Tasks: associate; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\Torrenter.File.Torrent\DefaultIcon"; ValueType: string; ValueData: """{app}\torrenter.exe"",1"; Tasks: associate
-Root: HKA; Subkey: "Software\Classes\Torrenter.File.Torrent\shell\open\command"; ValueType: string; ValueData: """{app}\torrenter.exe"" ""%1"""; Tasks: associate
+; Register Torrenter as a possible default for magnet links and .torrent files (Default Apps).
+; HKA = HKLM for an all-users install, HKCU for a per-user install.
+Root: HKA; Subkey: "Software\Torrenter"; Flags: uninsdeletekeyifempty; Tasks: associate
+Root: HKA; Subkey: "Software\Torrenter\Capabilities"; Flags: uninsdeletekey; Tasks: associate
+Root: HKA; Subkey: "Software\Torrenter\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Torrenter"; Tasks: associate
+Root: HKA; Subkey: "Software\Torrenter\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Torrenter BitTorrent client"; Tasks: associate
+Root: HKA; Subkey: "Software\Torrenter\Capabilities\FileAssociations"; ValueType: string; ValueName: ".torrent"; ValueData: "Torrenter.File.Torrent"; Tasks: associate
+Root: HKA; Subkey: "Software\Torrenter\Capabilities\UrlAssociations"; ValueType: string; ValueName: "magnet"; ValueData: "Torrenter.Url.Magnet"; Tasks: associate
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Torrenter"; ValueData: "Software\Torrenter\Capabilities"; Tasks: associate; Flags: uninsdeletevalue
 
+; ProgID for magnet links
 Root: HKA; Subkey: "Software\Classes\Torrenter.Url.Magnet"; ValueType: string; ValueData: "Magnet URI"; Tasks: associate; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\Torrenter.Url.Magnet\DefaultIcon"; ValueType: string; ValueData: """{app}\torrenter.exe"",1"; Tasks: associate
+Root: HKA; Subkey: "Software\Classes\Torrenter.Url.Magnet"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Tasks: associate
+Root: HKA; Subkey: "Software\Classes\Torrenter.Url.Magnet\DefaultIcon"; ValueType: string; ValueData: """{app}\torrenter.exe"",0"; Tasks: associate
 Root: HKA; Subkey: "Software\Classes\Torrenter.Url.Magnet\shell\open\command"; ValueType: string; ValueData: """{app}\torrenter.exe"" ""%1"""; Tasks: associate
 
-Root: HKA; Subkey: "Software\Classes\.torrent"; ValueType: string; ValueName: "Content Type"; ValueData: "application/x-bittorrent"; Tasks: associate
-Root: HKA; Subkey: "Software\Classes\.torrent"; ValueType: string; ValueData: "Torrenter.File.Torrent"; Tasks: associate
-Root: HKA; Subkey: "Software\Classes\magnet"; ValueType: string; ValueData: "URL:Magnet URI"; Tasks: associate
-Root: HKA; Subkey: "Software\Classes\magnet"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Tasks: associate
-Root: HKA; Subkey: "Software\Classes\magnet"; ValueType: string; ValueName: "Content Type"; ValueData: "application/x-magnet"; Tasks: associate
+; ProgID for .torrent files
+Root: HKA; Subkey: "Software\Classes\Torrenter.File.Torrent"; ValueType: string; ValueData: "Torrent File"; Tasks: associate; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Torrenter.File.Torrent\DefaultIcon"; ValueType: string; ValueData: """{app}\torrenter.exe"",0"; Tasks: associate
+Root: HKA; Subkey: "Software\Classes\Torrenter.File.Torrent\shell\open\command"; ValueType: string; ValueData: """{app}\torrenter.exe"" ""%1"""; Tasks: associate
+
+; "Open with" entry for .torrent. Only our value is removed on uninstall; the shared .torrent key is kept.
+Root: HKA; Subkey: "Software\Classes\.torrent\OpenWithProgids"; ValueType: none; ValueName: "Torrenter.File.Torrent"; Tasks: associate; Flags: uninsdeletevalue
+
+[Run]
+; Optional finished-page checkbox. Windows 11 lets only the user pick defaults, so just open the settings page.
+Filename: "{win}\explorer.exe"; Parameters: "ms-settings:defaultapps"; Description: "Open Windows Default Apps settings to choose Torrenter for magnet links and .torrent files"; Flags: postinstall nowait skipifsilent unchecked; Tasks: associate

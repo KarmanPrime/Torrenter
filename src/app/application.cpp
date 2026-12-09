@@ -343,6 +343,13 @@ Application::Application(int &argc, char **argv)
     SettingsStorage::initInstance();
     Preferences::initInstance();
 
+#ifdef Q_OS_WIN
+    // Register Torrenter for magnet links and .torrent files with this executable's path.
+    // Skipped for a custom --profile so QA runs never rewrite the user's registrations.
+    if (m_commandLineArgs.profileDir.isEmpty())
+        Utils::OS::registerWindowsFileAssociations();
+#endif
+
     const bool firstTimeUser = SettingsStorage::instance()->isEmpty();
     if (firstTimeUser)
     {
