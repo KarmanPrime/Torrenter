@@ -90,8 +90,79 @@ Root: HKA; Subkey: "Software\Classes\Torrenter.File.Torrent\DefaultIcon"; ValueT
 Root: HKA; Subkey: "Software\Classes\Torrenter.File.Torrent\shell\open\command"; ValueType: string; ValueData: """{app}\torrenter.exe"" ""%1"""; Tasks: associate
 
 ; "Open with" entry for .torrent. Only our value is removed on uninstall; the shared .torrent key is kept.
-Root: HKA; Subkey: "Software\Classes\.torrent\OpenWithProgids"; ValueType: none; ValueName: "Torrenter.File.Torrent"; Tasks: associate; Flags: uninsdeletevalue
+; (Inno "ValueType: none" only creates the key, so the REG_NONE value is written from [Code] below.)
 
 [Run]
 ; Optional finished-page checkbox. Windows 11 lets only the user pick defaults, so just open the settings page.
 Filename: "{win}\explorer.exe"; Parameters: "ms-settings:defaultapps"; Description: "Open Windows Default Apps settings to choose Torrenter for magnet links and .torrent files"; Flags: postinstall nowait skipifsilent unchecked; Tasks: associate
+
+[Code]
+const
+  REG_NONE_TYPE = 0;
+  KEY_SET_VALUE_ACCESS = $0002;
+
+function RegCreateKeyExW(hKey: LongWord; lpSubKey: String; Reserved: LongWord; lpClass: String;
+  dwOptions: LongWord; samDesired: LongWord; lpSecurityAttributes: LongWord;
+  var phkResult: LongWord; var lpdwDisposition: LongWord): LongInt;
+  external 'RegCreateKeyExW@advapi32.dll stdcall';
+function RegSetValueExW(hKey: LongWord; lpValueName: String; Reserved: LongWord; dwType: LongWord;
+  lpData: LongWord; cbData: LongWord): LongInt;
+  external 'RegSetValueExW@advapi32.dll stdcall';
+function RegDeleteValueW(hKey: LongWord; lpValueName: String): LongInt;
+  external 'RegDeleteValueW@advapi32.dll stdcall';
+function RegCloseKey(hKey: LongWord): LongInt;
+  external 'RegCloseKey@advapi32.dll stdcall';
+
+function AssocRootKey: LongWord;
+begin
+  { HKA: HKLM for an all-users install, HKCU for a per-user install }
+  if IsAdminInstallMode then
+    Result := $80000002
+  else
+    Result := $80000001;
+end;
+
+function OpenOpenWithProgids(var Key: LongWord): Boolean;
+var
+  Disp: LongWord;
+begin
+  Result := RegCreateKeyExW(AssocRootKey, 'Software\Classes\.torrent\OpenWithProgids', 0, '', 0,
+    KEY_SET_VALUE_ACCESS, 0, Key, Disp) = 0;
+end;
+
+procedure WriteOpenWithProgId;
+var
+  Key: LongWord;
+begin
+  if not WizardIsTaskSelected('associate') then
+    Exit;
+  if OpenOpenWithProgids(Key) then
+  begin
+    RegSetValueExW(Key, 'Torrenter.File.Torrent', 0, REG_NONE_TYPE, 0, 0);
+    RegCloseKey(Key);
+  end;
+end;
+
+procedure RemoveOpenWithProgId;
+var
+  Key: LongWord;
+begin
+  { Remove only our value; the shared .torrent key and OpenWithProgids key stay. }
+  if OpenOpenWithProgids(Key) then
+  begin
+    RegDeleteValueW(Key, 'Torrenter.File.Torrent');
+    RegCloseKey(Key);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    WriteOpenWithProgId;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+    RemoveOpenWithProgId;
+end;
